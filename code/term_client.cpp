@@ -391,7 +391,8 @@ extern "C" void TermClient_Fill(TermClient* C, AppFrameInput* In)
         V.request = M.Request;
         V.flags = (M.Flags & TAB_AGENT ? TermTab_Agent : 0) | (M.Flags & TAB_BUSY ? TermTab_Busy : 0) |
                   (M.Flags & TAB_NEEDS_INPUT ? TermTab_NeedsInput : 0) | (M.Flags & TAB_EXITED ? TermTab_Exited : 0) |
-                  (M.Flags & TAB_RUNNING ? TermTab_Running : 0) | (M.Flags & TAB_ACCOUNT_HELD ? TermTab_AccountHeld : 0);
+                  (M.Flags & TAB_RUNNING ? TermTab_Running : 0) | (M.Flags & TAB_ACCOUNT_HELD ? TermTab_AccountHeld : 0) |
+                  (M.Flags & TAB_OTHER_SHELL ? TermTab_OtherShell : 0);
         V.cpu = M.Cpu;
         std::string* S = &C->Strings[I * 10];
         V.key = String{(u8*)S[0].data(), (s64)S[0].size()};
@@ -468,6 +469,8 @@ extern "C" void TermClient_Apply(TermClient* C, const AppOutput* Out)
         P.append((const char*)N.command.data, (size_t)N.command.count);
         P.push_back(0);
         P.append((const char*)N.config_dir.data, (size_t)N.config_dir.count);
+        P.push_back(0);
+        P.append((const char*)N.shell.data, (size_t)N.shell.count);
         ClientSend(C, MSG_NEW_TAB, P);
     }
     for(s64 I = 0; I < Out->input_count; ++I)

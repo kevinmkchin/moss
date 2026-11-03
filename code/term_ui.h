@@ -125,6 +125,7 @@ typedef struct TextArea {
 b32      Ui_TextArea(Ui *ui, u64 id, TextArea *e, Rect r, Font *font, b32 focused, String hint, u32 color, u32 hint_color, u32 selection_color);
 s32      TextArea_Lines(Ui *ui, TextArea *e, Font *font, s32 width);   // how many lines it wraps to in width px
 void     TextArea_Insert(TextArea *e, String s);                       // at the caret, over the selection (undoable)
+void     TextArea_Replace(TextArea *e, s32 from, s32 to, String s);    // bytes from..to, no undo step; the caret after it
 static inline String TextArea_String(TextArea *e) { String s = { e->buffer, e->count }; return s; }
 
 #ifdef __cplusplus

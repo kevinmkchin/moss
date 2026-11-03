@@ -50,6 +50,8 @@ rem --- web pages in tabs: WebView2's loader (vendor\webview2, BSD), which finds
 xcopy /y /q /d "%ROOT%vendor\webview2\WebView2Loader.dll" . >nul
 rem --- the reader's fonts (SIL Open Font License) ---
 xcopy /e /i /y /q /d "%ROOT%vendor\fonts" fonts >nul
+rem --- the icon as a picture, for the welcome page ---
+copy /y "%ROOT%tools\icon\moss-icon-256.png" moss-icon.png >nul
 
 rem --- the two unity builds: C (UI, renderer, app, platform) and C++ (server, client, cells, fonts) ---
 cl %COMMON% /std:c11 /c "%ROOT%code\term_c.c" /Fo:term_c.obj /Fd:moss.pdb

@@ -267,7 +267,7 @@ static void AreaSnapshot(TextArea *e, u64 now_us)
     e->undo_len++;
 }
 
-static void AreaReplace(TextArea *e, s32 from, s32 to, String with)
+void TextArea_Replace(TextArea *e, s32 from, s32 to, String with)
 {
     s64 n = Min(with.count, (s64)TextArea_Max - (e->count - (to - from)));
     if (n < 0) n = 0;
@@ -281,7 +281,7 @@ void TextArea_Insert(TextArea *e, String s)
 {
     AreaSnapshot(e, 0);
     e->undo_us = 0;   // its own burst
-    AreaReplace(e, Min(e->cursor, e->mark), Max(e->cursor, e->mark), s);
+    TextArea_Replace(e, Min(e->cursor, e->mark), Max(e->cursor, e->mark), s);
 }
 
 s32 TextArea_Lines(Ui *ui, TextArea *e, Font *font, s32 width)
@@ -380,7 +380,7 @@ b32 Ui_TextArea(Ui *ui, u64 id, TextArea *e, Rect r, Font *font, b32 focused, St
         }
         if (edit) {
             AreaSnapshot(e, ui->now_us);
-            AreaReplace(e, lo, hi, with);
+            TextArea_Replace(e, lo, hi, with);
             changed = 1;
         }
         if (taken) ui->consumed[i] = 1;

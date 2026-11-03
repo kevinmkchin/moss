@@ -360,6 +360,51 @@ static void ResetSettings()
     CopyFileW((ExeDir() + L"shell\\settings.txt").c_str(), Path.c_str(), FALSE);
 }
 
+// Keys (spaces between) as moss ships them: their lines out of settings.txt, then the shipped file's lines for them.
+static void ResetSettingKeys(const std::string& Keys)
+{
+    std::vector<std::string> Names;
+    for(size_t At = 0; At < Keys.size();)
+    {
+        size_t End = Keys.find(' ', At);
+        if(End == std::string::npos) { End = Keys.size(); }
+        if(End > At) { Names.push_back(Keys.substr(At, End - At)); }
+        At = End + 1;
+    }
+    auto KeyOf = [](const std::string& Line) {
+        std::string K = Line.substr(0, Line.find('='));
+        while(!K.empty() && strchr(" \t\r\n", K.back())) { K.pop_back(); }
+        while(!K.empty() && strchr(" \t", K[0])) { K.erase(0, 1); }
+        return K;
+    };
+    std::string Kept;
+    std::string Mine = ReadWholeFile(SettingsPath()), Shipped = ReadWholeFile(ExeDir() + L"shell\\settings.txt");
+    for(size_t At = 0; At < Mine.size();)
+    {
+        size_t End = Mine.find('\n', At);
+        End = End == std::string::npos ? Mine.size() : End + 1;
+        std::string Line = Mine.substr(At, End - At);
+        At = End;
+        if(std::find(Names.begin(), Names.end(), KeyOf(Line)) == Names.end()) { Kept += Line; }
+    }
+    if(!Kept.empty() && Kept.back() != '\n') { Kept += "\r\n"; }
+    for(size_t At = 0; At < Shipped.size();)
+    {
+        size_t End = Shipped.find('\n', At);
+        End = End == std::string::npos ? Shipped.size() : End + 1;
+        std::string Line = Shipped.substr(At, End - At);
+        At = End;
+        if(Line[0] != '#' && Line.find('=') != std::string::npos && std::find(Names.begin(), Names.end(), KeyOf(Line)) != Names.end())
+        {
+            Kept += Line;
+            if(Kept.back() != '\n') { Kept += "\r\n"; }
+        }
+    }
+    FILE* File = 0;
+    _wfopen_s(&File, SettingsPath().c_str(), L"wb");
+    if(File) { fwrite(Kept.data(), 1, Kept.size(), File); fclose(File); }
+}
+
 // "Be a good programmer" lives in the global CLAUDE.md, which every Claude Code session on the machine reads (in
 // moss or not): on = the user's principles (~\.moss\good-programmer.md) sit there between these markers, off = they
 // don't. The rest of the file is the user's and is kept as it is. clod's block (the same thing, its own markers)

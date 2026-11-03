@@ -73,6 +73,7 @@ String Str_PushFormat(Arena *arena, const char *fmt, ...);   // printf; "%.*s" w
 String Str_PushFormatV(Arena *arena, const char *fmt, va_list args);
 b32    Str_Equal(String a, String b);
 b32    Str_EqualNoCase(String a, String b);                  // ASCII letters fold
+String Str_Trim(String s);                                  // spaces and tabs off both ends (a CR off the end)
 
 // Text built up piece by piece in an arena (grows like Array).
 typedef struct TextBuilder { Arena *arena; u8 *data; s64 count, capacity; } TextBuilder;

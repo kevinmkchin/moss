@@ -90,6 +90,8 @@ dump tabs
 # the accounts overlay: each account with its login, its folders and its theme; an arrow steps side's theme
 key Ctrl+Shift+P
 type claude accounts
+# (the row is in the palette before typing too: the filtered list first)
+wait 2
 waitlabel palette Claude accounts
 cursorui palette Claude accounts
 lmb down

@@ -178,7 +178,23 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
 - "Rename tab" (palette) or a double-click on a tab edits its name in the strip (Enter keeps, Esc drops, empty =
   the server's name again): `PaneTab.title`, kept in layout.txt (`Title`), used by the strip, the window title,
   the palette and layout dumps.
-- The palette lists the tabs whose name or folder has the typed text before the commands; Enter goes to the tab.
+- The palette lists the tabs whose name or folder has the typed text before the commands; Enter goes to the tab. With
+  nothing typed it's a short list, the commands people reach for first (`g_PaletteList`, in its order); typed text
+  searches every command, so the rest (keys used by heart: focus and resize arrows, tab cycling, text size, copy and
+  paste, scrolling; things a click does; the rarely used) stay a word away, and the short list's last row, "Show
+  every command (N more)", lists them all under it (`App.palette_all`, until the palette opens again). Keep the short
+  list short.
+- The welcome page (`PaneTab.welcome`): over the first tab when moss starts with nothing to restore (not in headless
+  runs), or "Welcome page" (`welcome`) on the focused tab. In the window's theme, with the icon as a picture
+  (`moss-icon.png` next to moss.exe, from `tools\icon\moss-icon-256.png`; `AppInit.icon_path`, the picture view's
+  decoder): what moss is, the keys to start with (a click runs one), recent folders (a click cd's the shell there) and
+  Claude Code sessions (a click resumes one). The shell starts under it as usual: a key the commands leave puts it away
+  and goes on to the shell, Esc only puts it away, a click on the page too. Test: `tests/claude_ui` (`cmd welcome`).
+- What a new machine lacks is looked for once at start (`AppInit.missing_unix_tools / missing_claude / missing_vs`: ls
+  with Git for Windows as clink's moss.lua finds it, Claude Code as the server finds it, a Visual Studio with C++'s
+  vcvars64.bat; headless runs nothing, `MOSS_TEST_MISSING=unix,claude,vs` fakes it): the welcome page lists the first two
+  under "Not on this machine yet" with the line that gets each (a click copies it), and the settings' "Visual Studio build
+  tools" row says "none installed" instead of a check box. The shell's own grey tips (moss.lua) stay too.
 - A tab's tooltip: its whole name (the program's too when renamed), its folder (a web tab's address), its agent with the
   model and account, how it's doing (waiting for you, working, finished unseen, running, exited, held), its notice, its
   CPU from 1%. Tooltips take lines (`\n` between) in `Ui_EndFrame`.
@@ -198,8 +214,8 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
 - Key bindings: settings.txt `key.<command> = <keys>` ("ctrl+shift+d", "none"; names as `dump commands` lists
   them) override `g_Commands`' keys (`App.bind_key/mods`, read from `AppInit.settings_text`; `g_KeyNames`).
 - Ctrl+Shift+K clears the scrollback (`SCROLL_CLEAR`); the screen stays.
-- Settings: Cursor (block, bar, underline: when the program asks for none, `TermCellsDraw.cursor_shape`), Cursor
-  blinks, Copy on select. "Type into every pane" (palette, `App.broadcast`): keys go to every terminal shown in the
+- Settings: Cursor (block, bar, underline, each steady or blinking: when the program asks for none,
+  `TermCellsDraw.cursor_shape`), Copy on select. "Type into every pane" (palette, `App.broadcast`): keys go to every terminal shown in the
   window, each edged in the accent.
 - A right-click on a tab strip's empty part opens the settings (the platform swallows the system menu on caption
   right-clicks, `WM_NCRBUTTONUP`). Right-click on a tab: rename, a color (the theme's red to cyan, a line along the tab's top, kept in layout.txt
@@ -208,6 +224,24 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   (`PasteBytes`: line ends as Enter, bracketed when the program asked), and asks first ("Paste N lines?",
   `ConfirmBox`) when several lines would go to a program that didn't ask for bracketed paste (settings
   `paste_warning = off`). Headless runs have their own clipboard (`clipboard TEXT` in a script, `\n` for line breaks).
+
+## Other shells, the update note
+
+- moss's shell is cmd with clink (completion, suggestions, prompt marks, the browser following it, Git for Windows'
+  unix tools): the blessed one, every new tab's. Other shells are a tab away: the shells palette (`PaletteMode_Shell`,
+  Ctrl+Shift+Space `new_shell_tab`, or a right-click on a strip's +) lists moss's, the ones found on the machine at start
+  (`AppInit.found_shells`: PowerShell 7, Windows PowerShell, Git Bash, WSL's distros from `HKCU\...\Lxss`; headless runs
+  none) and the user's own (settings `shells`, "Your own shells" under Terminal: `Name = command line | ...`).
+  `TermNewTab.shell` -> `MSG_NEW_TAB`'s 5th part -> `tab::Shell`, run as it is (no clink, no init.bat, no saved output
+  typed back), kept in tabs.txt (a shell line's 8th field) so it comes back after a restart; `TAB_OTHER_SHELL` /
+  `TermTab_OtherShell` (protocol 21): its browser never types a cd into it. Test: `tests/other_shells`.
+- The update note: the main window asks GitHub for moss's newest release (pre-releases too: `/releases?per_page=1`, its
+  `tag_name`) once a day at most, on its own thread (`UpdateCheckThread`, WinHTTP; `%LOCALAPPDATA%\moss\update.txt`:
+  checked, latest, dismissed; settings `update_check = off`, "Tell me about new versions": never). A newer one than
+  `moss_version.h` shows as a quiet "Update to 0.2.0" by the window buttons (`AppFrameInput.update_version`; the strip
+  leaves room): a click opens the releases page, a right-click dismisses that version (`AppOutput.update_dismiss`). The
+  tooltip says how: quit moss from the tray, `winget upgrade moss`. Tests: `MOSS_TEST_UPDATE=0.2.0` stands in for a find,
+  `=check` runs the real check in a headless run and logs it.
 
 ## From outside: `moss -d DIR [-- command]`, Explorer
 
@@ -274,7 +308,7 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
 ## Claude tabs made comfortable: the conversation, the composer, clean copy
 
 - Chat mode: a claude tab shows its conversation (`Chat`, one per claude tab shown lately, `App.chats[8]`): the
-  transcript as an article above a prompt, not claude's TUI. Settings "Claude tabs in chat mode" (`claude_chat = off`)
+  transcript as an article above a prompt, not claude's TUI. Settings "Chat mode" (Claude; `claude_chat = off`)
   turns that the other way; Ctrl+Shift+R (`chat_mode`) flips one tab (`PaneTab.chat_flip`). Only while claude sits at its own
   prompt box (`ClaudePromptBox`: a rule, the `❯` line (a no-break space after it), a rule, the lowest rule within the
   bottom 12 rows written, nothing under it but the mode line and notices such as a usage warning: no other rule, no
@@ -354,17 +388,19 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   `PaintFineGlyph` in term_font.cpp): from the glyph's outline with Direct2D, unhinted, at the pen's quarter pixel (4
   bitmaps a glyph, the phase in the key's top byte), filled and stroked a little wider so every stem gains the same (0.14
   pt each side; Caslon's hairlines are thinner than a pixel at reading sizes). Hinting and a coverage curve made stems
-  that landed across two pixels heavier than others. Their text is shaped too (`Font_Shape`: DirectWrite's text analyzer per run of one face, so the font's kerning and ligatures; glyphs keyed by face and glyph id, top bit set; cached by text), and `Font_Measure` / `Font_Fit` measure it the same way. Its text size is its own (settings `reader_size`, 10 pt by default, "Chat mode > Text size"; Ctrl+= /
+  that landed across two pixels heavier than others. Their text is shaped too (`Font_Shape`: DirectWrite's text analyzer per run of one face, so the font's kerning and ligatures; glyphs keyed by face and glyph id, top bit set; cached by text), and `Font_Measure` / `Font_Fit` measure it the same way. Its text size is its own (settings `reader_size`, 10 pt by default, "Claude > Chat text size"; Ctrl+= /
   Ctrl+- / Ctrl+0 in chat mode, `App.reader_pt` -> `AppOutput.reader_pt`: the platform makes the reader's fonts
   again, and the lines are laid out again once the new fonts are in). Its colors are its own too (settings
-  `reader_theme`, "Chat mode > Colors", `ReaderTheme_*`): the window's theme (the default; see-through at the terminals' opacity, as the file browser is too), or a page, never see-through: Paper (warm white, ink, an oxblood accent), Evening
+  `reader_theme`, "Claude > Chat colors", `ReaderTheme_*`): the window's theme (the default; see-through at the terminals' opacity, as the file browser is too), or a page, never see-through: Paper (warm white, ink, an oxblood accent), Evening
   (the same at night), Lichen and Moss (moss's own green-black and lime, by day and by night); the pane's account line and strip stay the window's; each line has its own height and place
   (`HistLine.y/h`: gaps before a message, a heading, a block); headers in local time ("Today 14:03"); code blocks in a
   container with a header (the fence's language, the copy button); tables padded, the header row on a shade.
 - Notes (`MSG_HISTORY` kind 3, `HistLine_Note`: small, dim, a hairline at the left): a /command and its output (system
   `local_command` lines, or user lines, as a string or blocks, wrapping `<command-name>` / `<local-command-stdout>`, a
   skill's starting `<command-message>`, or "/name args" as typed: `TypedCommand`; colors and tags out),
-  notices (`informational`: usage limit reset, unknown command), "Conversation compacted", "Interrupted". A shell command
+  notices (`informational`: usage limit reset, unknown command), "Conversation compacted", "Interrupted". The summary a
+  compact leaves (a user line, Claude Code's "This session is being continued...") is a folded "Summary" row; open, laid
+  out as a document. A shell command
   typed after `!` (`<bash-input>`, `<bash-stdout>`) is a tool row named `!`. A prompt sent as blocks keeps its text
   (`[Image]` for a picture). A prompt typed while claude worked and taken in mid-turn is only an `attachment` line
   (`queued_command`, `commandMode` prompt); one taken after the turn is a user line. Claude Code moves a session's
@@ -404,7 +440,8 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
 - Its 6th field is Claude Code's version (the transcript's lines say it; a new session's, before it has one, from
   claude.exe's file version). Chat mode heads the conversation with it as claude's own start does: "Claude Code v2.1.309",
   the model and plan, the folder (`Chat.head_h` over the first message).
-- Its 5th field is the context's size: the last reply's usage (input, cache written, cache read) in the transcript tail;
+- Its 5th field is the context's size: the last reply's usage (input, cache written, cache read) in the transcript tail,
+  or a later compact's `postTokens` (its `compact_boundary` line);
   the hold compares login, organization and email only. On the line's right: "Mode" (claude's permission mode read off
   its screen's bottom 4 rows: plan, accept edits, auto, bypass permissions, else default; a click sends Shift+Tab) and
   "Context 42k". The model is a button: the palette's `PaletteMode_Model` (`g_Models`, or a name typed) types
@@ -422,18 +459,27 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   win32-input-mode key events decoded), and a submitted line starting `/log` (/login, /logout) makes an account change
   within 10 minutes that tab's own (`tab::LoginAtMs`); the other claudes on the same config folder are still held.
 
-## Voice mode (dictation into the prompt, reading replies aloud)
+## Voice mode (dictation into a claude tab's prompt, reading replies aloud)
 
-- Hold Right Alt (`key.voice`, `Cmd_Voice`; the key's `ralt` name) and speak: the text lands at the caret of the chat
-  prompt the tab shows, else the composer open on it. Release to finish. Windows' speech recognition
-  (`code/term_voice.cpp`, WinRT `SpeechRecognizer`, its default dictation constraint); the key never reaches the program.
-  Needs Settings > Privacy > Microphone (desktop apps) and online speech recognition on (Settings > Privacy > Speech).
-- settings `read_aloud = on` ("Read replies aloud", Agents): a claude tab's finished reply in chat mode is read out once
+- Only claude tabs dictate, and only with Claude Code's own voice (its `/voice`; claude.ai's, far better than Windows'
+  SAPI, which moss used before and dropped). In a claude tab's chat mode hold Right Alt (`key.voice`, `Cmd_Voice`; the
+  key's `ralt` name) and speak: moss holds Space in claude's empty prompt box for it (a press every 33 ms, as a held key
+  repeats; `App.voice_claude`), says "Listening (Claude Code)" once claude says "listening" (its mode line, or over its
+  box with `"tui": "fullscreen"`). What claude has heard shows in the chat prompt as it comes (claude writes it into its
+  box live; moss puts the box's text at the caret and replaces it as it changes: `voice_live`, `TextArea_Replace`, the
+  whole dictation one undo step). On release it waits for claude to finish (still for 0.4 s, no longer listening; nothing
+  5 s after: "Heard nothing"; 10 s at most) and takes the text out of claude's box with Backspaces. The prompt's keys line
+  says "Hold Right Alt to speak" (the key as bound; `HotkeyName` calls Right Alt by its name). "listening" never shown:
+  claude's voice is off (or the press was too short), the Spaces it typed come out again and the keys line says to send
+  `/voice`. While dictating the tab stays in chat mode whatever claude's screen shows (`ChatShows`); claude stopping on
+  its own while the key's still held (a long pause, its longest recording) has its text kept and the Spaces typed since
+  taken out, then it listens again (`voice_claude` 3, `voice_stray`, `voice_chunks`). Its box can be 40 rows tall (a long
+  dictation shows as it's heard). Checked with a real claude (headless `keydown` / `keyup` hold a key in a script); the
+  fake claude reads whole lines, so no headless set covers it.
+- settings `read_aloud = on` ("Read replies aloud", Claude): a claude tab's finished reply in chat mode is read out once
   (`Chat.speak_pending`, `Chat.spoken`; the markdown is turned to speech in App_Frame; code blocks say "Code block.").
-  A prompt sent or the key held stops it.
-- Platform side is window-only (no protocol change): `AppOutput.voice_start/voice_stop/speak_text/speak_stop`,
-  `AppFrameInput.voice_state/voice_text/voice_message` (`Voice_*` in term_platform.h). Headless: `voice TEXT` in a
-  script stands in for a dictation (tests/voice).
+  A prompt sent or the key held stops it. Windows' speech synthesis (`code/term_voice.cpp`, `Voice_Speak`), window-only:
+  `AppOutput.speak_text/speak_stop`.
 
 ## Claude accounts and work folders — the billing safety net, don't weaken it
 
@@ -475,7 +521,7 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   prompt's attachment: Claude Code 2.1 copies its system prompt and CLAUDE.md there) (`SessionsSearchThread`; a newer search stops it;
   logs "sessions search: N of M sessions, MB, ms"), and answers `MSG_SESSION_HITS` (each hit's id and the JSON string
   around the match). Hits join the filter's rows with their snippet in the accent.
-- Settings `sidebar_hide` ("Sessions left out of the sidebar"; folders, `;` between): sessions in them and below aren't
+- settings.txt `sidebar_hide` (folders, `;` between; not on the settings screen): sessions in them and below aren't
   listed, unless the focused tab's folder is in one (a shell cd'd there shows that folder's).
 - The sidebar's own notes (`%LOCALAPPDATA%\moss\sessions.txt`: `name <id> = <name>`, `pin <id>`, `archive <id>`; headless
   and test runs: none): a right-click on a row's menu renames (in the row: Enter keeps, empty = its first prompt), pins
@@ -494,11 +540,21 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
 ## Settings
 
 - Ctrl+, (`settings`, or "Settings" in the palette) is the palette in its settings mode (`PaletteMode_Settings`,
-  its own mode): a row per `g_Settings` entry under group headings, typing filters (label, group, note).
+  its own mode), a fixed-height panel: a tab per category down its left (`g_Settings`' groups in table order:
+  Appearance, Terminal, Claude, Files, General; `App.settings_cat`; Tab / Shift+Tab or a click), the tab's settings as
+  rows of two lines (the label over its note); typing searches every tab (label, group, note), under group headings.
+  The settings screen is how users change settings: keep it short, no settings only an expert wants (those stay
+  settings.txt keys: `agents`, `sidebar_hide`, `key.*`). Rows that would do nothing are left out: "Behind the
+  window" at 100% opacity, the background image's strength with no image. Cursor is one choice (block, bar,
+  underline, each steady or blinking: `cursor` and `cursor_blink`).
   Choices (theme, font, text size, opacity) step with Left/Right or the row's arrows, Enter steps forward; check
-  boxes toggle on Enter or a click; texts (agent command, agent programs) edit in their row (Enter keeps, Esc drops);
-  the last opens the settings folder `~\.moss` (settings.txt and the shell setup; `AppOutput.open_settings`).
+  boxes toggle on Enter or a click; the agent command edits in its row (Enter keeps, Esc drops); "Open the settings
+  folder" opens `~\.moss` (settings.txt and the shell setup; `AppOutput.open_settings`).
   "Background image" opens a file dialog (`choose_background`); its strength steps in 5% (0 = off).
+- "Reset this page" (the foot of the tabs column) asks, then puts the shown tab's settings back as moss ships them
+  (`SettingDef.keys`: each row's settings.txt keys; `AppOutput.reset_keys` -> `Term_ResetSettingKeys`: those lines out,
+  the shipped file's lines for them in) and reads settings.txt again as a whole reset does. Rows that aren't
+  settings.txt's (start with Windows, Explorer's menu, be a good programmer) stay.
 - Each change applies at once and writes its one key (`AppOutput.settings_key`); headless runs never write. The font
   list is the installed monospace families (`TermCells_MonoFonts`, DirectWrite), read the first time the settings
   open (`want_fonts`); `AppOutput.term_font` switches the cells' font. Server-read keys (`agents`, `notifications`,
@@ -507,7 +563,7 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   `dim_unfocused = off`, `claude_chat = off`. Ctrl+H in a browser writes `hidden_files` too.
 - "Dim the panes not in focus" (on by default): with more than one pane showing, the others get a dark wash (a held
   claude's card stays bright above it).
-- "Reset to moss's defaults" asks first (`App.reset_confirm`), then `AppOutput.reset_settings`: settings.txt becomes the
+- "Reset to moss's defaults" asks first (`App.reset_confirm` 1; a page's reset 2 + its place), then `AppOutput.reset_settings`: settings.txt becomes the
   shipped `shell\settings.txt` (the old one kept as settings-old.txt; `Term_ResetSettings`), the platform reads it again
   (`ReadSettings`, as at start) and hands it over once (`AppFrameInput.settings`, `ApplySettings`, as `App_Create`).
   The summon key and the editor follow it (`RegisterSummon`, `FindEditor`); Explorer's menu and start with Windows aren't
@@ -693,9 +749,13 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   the captured PNGs. The window path itself: `tools/window_test.ps1` (an off-screen window that never takes
   the foreground, posted keys, `-Clicks "x,y"` posted clicks at window pixels, PrintWindow capture; a test
   window takes the mouse from the posted messages, not the real cursor).
-- Test sets: `tests/run_all.sh` (smoke, layout, terminal, browser, preview, settings, find, tabs, links, shells, agents, sessions, session, windows, accounts, claude_ui); each runs in a temp folder outside
+- Test sets: `tests/run_all.sh` (smoke, layout, terminal, browser, preview, settings, find, tabs, links, shells, other_shells, agents, sessions, session, windows, accounts, claude_ui); each runs in a temp folder outside
   any repo (prompts must not show git state) and compares with its local `reference/` (`bless` to accept).
-  `tests/claude` is a manual set with real Claude Code. Captures named `*_varies.png` (counters, timings) are
+  `tests/claude` is a manual set with real Claude Code. `tests/canary/run.sh` is the canary: real Claude Code (Haiku,
+  the user's login copied into a throwaway config that's deleted after) driven through moss, a check per thing moss reads
+  off it (prompt box, account line, working, a permission card, tools in the transcript, a compact's summary, its voice
+  starting; in default permission mode, `--permission-mode default`); run it after Claude Code updates; it names the
+  assumption that broke and the version. Captures named `*_varies.png` (counters, timings) are
   looked at, never compared. Headless runs ignore the user's settings.txt (defaults only).
 - Debug overlay: Ctrl+Alt+Shift+F12 (frame work, GPU passes, frames drawn/skipped, IPC, glyph atlas).
 - Logs: every process writes `build\logs\<time>_<mode>_<pid>.log` (`read-logs` skill); log per event, never

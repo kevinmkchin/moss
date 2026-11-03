@@ -76,6 +76,7 @@ extern "C" void Term_WriteSetting(const char* Key, String Value)
 }
 
 extern "C" void Term_ResetSettings(void) { ResetSettings(); }
+extern "C" void Term_ResetSettingKeys(String Keys) { ResetSettingKeys(std::string((const char*)Keys.data, (size_t)Keys.count)); }
 extern "C" b32 Term_GoodProgrammer(void) { return GoodProgrammerOn(); }
 extern "C" b32 Term_SetGoodProgrammer(b32 On) { return SetGoodProgrammer(On); }
 

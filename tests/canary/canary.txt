@@ -1,0 +1,46 @@
+# The canary: what moss reads off real Claude Code, one check each (run.sh says which assumption a failed one is).
+# Always ends with /exit.
+waitfor λ
+key Ctrl+Shift+A
+# --- its prompt box is recognised (ClaudePromptBox): the tab shows chat mode ---
+waitlabel chat prompt timeout=60000
+# --- the account line (the scan: its session, config, transcript) ---
+waitlabel claude model timeout=30000
+# (claude drops what's typed while it's still starting)
+sleep 5000
+# --- a turn: working (ClaudeWorking, its status row), a permission question as a card (ClaudeDialog), the tool in the
+#     transcript (ReadHistory) ---
+type Run the shell command "mkdir moss-canary-dir" with your Bash tool, then reply with only the word done.
+key Enter
+waitlabel chat status timeout=30000
+waitlabel chat question timeout=60000
+waitlabel chat choice 1
+# Enter takes the card's choice (keys go to claude while it asks); no click that could land elsewhere
+key Enter
+waitlabel tool Bash* timeout=60000
+sleep 10000
+waitidle
+capture out/turn_varies.png
+# (the plan isn't checked: Claude Code 2.1.309 gives Haiku no task-list tool)
+# --- a compact: its summary folded, the context from its compact_boundary; the prompt has the keyboard first ---
+cursorui chat prompt
+lmb down
+lmb up
+type /compact
+key Enter
+waitlabel tool Summary* timeout=180000
+sleep 6000
+waitidle
+capture out/compact_varies.png
+# --- dictation: Claude Code's voice starts while Right Alt is held ---
+keydown Alt+ralt
+waitlabel chat voice Listening* timeout=20000
+keyup Alt+ralt
+sleep 9000
+# --- out (always): from its terminal, typed into its own box ---
+key Ctrl+Shift+R
+sleep 1500
+type /exit
+key Enter
+waitfor λ timeout=30000
+exit

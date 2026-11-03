@@ -106,6 +106,13 @@ b32 Str_EqualNoCase(String a, String b)
     return 1;
 }
 
+String Str_Trim(String s)
+{
+    while (s.count && (s.data[0] == ' ' || s.data[0] == '\t')) { s.data++; s.count--; }
+    while (s.count && (s.data[s.count - 1] == ' ' || s.data[s.count - 1] == '\t' || s.data[s.count - 1] == '\r')) s.count--;
+    return s;
+}
+
 void TB_Append(TextBuilder *tb, String s)
 {
     if (tb->count + s.count > tb->capacity) {

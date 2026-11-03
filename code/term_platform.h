@@ -37,6 +37,7 @@ void Term_PrepareUser(void);    // first run: ~\.moss from the defaults, the bun
 String Term_ReadSetting(Arena *arena, const char *key);          // settings.txt, empty when unset
 void Term_WriteSetting(const char *key, String value);
 void Term_ResetSettings(void);                  // settings.txt as moss ships it, the old one kept as settings-old.txt
+void Term_ResetSettingKeys(String keys);        // these keys (spaces between) as moss ships them, the rest kept
 b32  Term_GoodProgrammer(void);                 // the global CLAUDE.md has the "Be a good programmer" block (moss's or clod's)
 b32  Term_SetGoodProgrammer(b32 on);            // puts it in (from ~\.moss\good-programmer.md) or takes it out; 0 = failed
 String Term_ReadFile(Arena *arena, const wchar_t *path);
@@ -95,11 +96,7 @@ b32  Web_Mouse(Web *w, u32 msg, u64 wparam, s64 lparam);            // a mouse m
 void Web_Destroy(Web *w);
 int  Web_ProbeMain(const wchar_t *url, const wchar_t *png);           // `moss --web-probe URL OUT.png`
 
-// --- voice mode (term_voice.cpp; Windows' speech recognition and synthesis): dictation while the key is held, and
-// reading a reply aloud. Voice_Poll: the state, and the dictated text / an error once (in the arena). ---
-void  Voice_Start(void *hwnd, u32 wake_message);   // listening until Voice_Stop; posts wake_message when the text is ready
-void  Voice_Stop(void);                            // the key came up: finish what was heard
-u8    Voice_Poll(Arena *arena, String *text, String *message);   // VoiceState_*
+// --- reading a reply aloud (term_voice.cpp; Windows' speech synthesis) ---
 void  Voice_Speak(String text);                    // read aloud (what's being read stops first)
 void  Voice_SpeakStop(void);
 

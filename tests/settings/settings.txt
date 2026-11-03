@@ -1,4 +1,4 @@
-# The settings (Ctrl+,): the palette's settings mode. Arrows step a choice and apply it at once (theme, text size,
+# The settings (Ctrl+,): the palette's settings mode, a tab per category (Tab steps them, a click shows one). Arrows step a choice and apply it at once (theme, text size,
 # opacity), Enter edits a text (the agent command, which Ctrl+Shift+A then starts), a click toggles a check box,
 # typing filters. Headless runs never write settings.txt.
 waitfor λ
@@ -29,6 +29,15 @@ key Backspace
 key Backspace
 key Backspace
 key Backspace
+key Tab
+key Tab
+waitlabel setting Chat mode
+sleep 300
+waitidle
+capture out/claude_tab.png
+cursorui settings tab Files
+lmb down
+lmb up
 waitlabel setting Show hidden files
 wait 3
 cursorui setting Show hidden files

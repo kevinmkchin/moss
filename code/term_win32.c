@@ -22,6 +22,9 @@
 #include <dwmapi.h>
 #include <commdlg.h>
 #include <sddl.h>
+#include <winhttp.h>
+#include "moss_version.h"
+#pragma comment(lib, "winhttp.lib")
 #include <wchar.h>
 #include <math.h>
 #include <stdio.h>
@@ -29,12 +32,16 @@
 #include <string.h>
 
 enum { Platform_MaxEvents = 256, Platform_TextBytes = 4096, Platform_CursorCount = 5 };
-enum { Wake_Files = WM_APP + 1, Wake_Voice = WM_APP + 2 };   // the lister or the watcher has something; a dictation's text is ready
+enum { Wake_Files = WM_APP + 1, Wake_Update = WM_APP + 2 };   // the lister or the watcher has something; a newer moss
 enum { Test_Command = WM_APP + 3 }; // a test window runs the next of MOSS_TEST_COMMAND's commands (names, ; between)
 enum { Keep_Timer = 77 };          // keep active's check, every 20 s
 
 typedef struct Platform {
     HWND hwnd;
+    // --- the update check's thread: a newer release's version ("0.2.0") once update_found; what update.txt says ---
+    char update_version[32], update_latest[32];
+    s64 update_checked;
+    volatile LONG update_found;
     // --- the image viewer's pictures: decoded on a worker thread (the first one the app wants that isn't here), made
     //     textures on this one; 8 kept, the least recently wanted goes ---
     struct { u8 path[1024]; s32 path_len; u64 texture; s32 w, h, full_w, full_h; b32 failed; u32 used_frame; } images[8];
@@ -126,8 +133,6 @@ typedef struct Platform {
     b32 want_clipboard;           // the app asked for the clipboard text
     u8 fake_clipboard[8192];      // headless runs' clipboard
     s32 fake_clipboard_len;
-    u8 fake_dictation[1024];      // headless runs: "voice TEXT" in a script, what the next frame's dictation hears
-    s32 fake_dictation_len;
     u64 frames_drawn, frames_skipped;
     u64 reconnect_at_us;          // the next try while the server is gone
     String cwd;
@@ -1038,6 +1043,78 @@ static String FindEditor(Platform *p, b32 headless)
     return editor;
 }
 
+// %LOCALAPPDATA%\moss\update.txt: when GitHub was last asked (s since 1970), its latest release's tag, the one dismissed.
+static void WriteUpdateFile(s64 checked, const char *latest, const char *dismissed)
+{
+    WCHAR local[MAX_PATH] = {0}, path[MAX_PATH] = {0};
+    GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    swprintf_s(path, MAX_PATH, L"%s\\moss\\update.txt", local);
+    FILE *file = _wfopen(path, L"wb");
+    if (!file) return;
+    fprintf(file, "checked %lld\nlatest %s\ndismissed %s\n", (long long)checked, latest, dismissed);
+    fclose(file);
+}
+
+// --- the update check (the main window; settings `update_check = off`: never): GitHub's latest release of moss, asked
+//     once a day at most (update.txt keeps the answer); a newer one than this build that wasn't dismissed goes to the app
+//     (AppFrameInput.update_version) ---
+static DWORD WINAPI UpdateCheckThread(void *arg)
+{
+    Platform *p = (Platform *)arg;
+    WCHAR local[MAX_PATH] = {0}, path[MAX_PATH] = {0};
+    GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    swprintf_s(path, MAX_PATH, L"%s\\moss\\update.txt", local);
+    char text[512] = {0}, dismissed[32] = {0};
+    FILE *file = _wfopen(path, L"rb");
+    if (file) { fread(text, 1, sizeof(text) - 1, file); fclose(file); }
+    char *next = NULL;
+    for (char *line = strtok_s(text, "\r\n", &next); line; line = strtok_s(NULL, "\r\n", &next)) {
+        if (!strncmp(line, "checked ", 8)) p->update_checked = _atoi64(line + 8);
+        else if (!strncmp(line, "latest ", 7)) strncpy_s(p->update_latest, sizeof(p->update_latest), line + 7, _TRUNCATE);
+        else if (!strncmp(line, "dismissed ", 10)) strncpy_s(dismissed, sizeof(dismissed), line + 10, _TRUNCATE);
+    }
+    FILETIME ft = {0};
+    GetSystemTimeAsFileTime(&ft);
+    s64 now = (s64)((((u64)ft.dwHighDateTime << 32) | ft.dwLowDateTime) / 10000000ull) - 11644473600ll;
+    if (now - p->update_checked > 24 * 3600) {
+        // its API wants a User-Agent; the newest release first (pre-releases too: /latest skips them), its "tag_name": "v0.2.0" in the first few KB
+        HINTERNET session = WinHttpOpen(L"moss", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        HINTERNET connect = session ? WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0) : NULL;
+        HINTERNET request = connect ? WinHttpOpenRequest(connect, L"GET", L"/repos/kevinmkchin/moss/releases?per_page=1", NULL, WINHTTP_NO_REFERER,
+                                                         WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
+        static char body[16384];
+        DWORD total = 0, got = 0;
+        if (request && WinHttpSendRequest(request, L"Accept: application/vnd.github+json\r\n", (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(request, NULL)) {
+            while (total < sizeof(body) - 1 && WinHttpReadData(request, body + total, (DWORD)(sizeof(body) - 1 - total), &got) && got) total += got;
+        }
+        body[total] = 0;
+        if (request) WinHttpCloseHandle(request);
+        if (connect) WinHttpCloseHandle(connect);
+        if (session) WinHttpCloseHandle(session);
+        char *tag = strstr(body, "\"tag_name\"");
+        tag = tag ? strchr(tag + 10, '"') : NULL;
+        char *end = tag ? strchr(tag + 1, '"') : NULL;
+        if (tag && end && end - tag - 1 < (ptrdiff_t)sizeof(p->update_latest)) {
+            memcpy(p->update_latest, tag + 1, (size_t)(end - tag - 1));
+            p->update_latest[end - tag - 1] = 0;
+            p->update_checked = now;
+            WriteUpdateFile(now, p->update_latest, dismissed);
+        }
+        Logf("window", "update check: %s", tag && end ? p->update_latest : "no answer");
+    }
+    // newer than this build, and not dismissed?
+    const char *latest = p->update_latest + (p->update_latest[0] == 'v');
+    s32 major = 0, minor = 0, patch = 0;
+    if (sscanf_s(latest, "%d.%d.%d", &major, &minor, &patch) == 3 && strcmp(p->update_latest, dismissed) &&
+        (major > MOSS_VERSION_MAJOR || (major == MOSS_VERSION_MAJOR && (minor > MOSS_VERSION_MINOR || (minor == MOSS_VERSION_MINOR && patch > MOSS_VERSION_PATCH))))) {
+        strncpy_s(p->update_version, sizeof(p->update_version), latest, _TRUNCATE);
+        InterlockedExchange(&p->update_found, 1);
+        PostMessageW(p->hwnd, Wake_Update, 0, 0);
+    }
+    return 0;
+}
+
 // The summon key, for the main window (p->summons): settings `summon` (e.g. win+`, ctrl+alt+t; off = none), Win+` when
 // unset. At start and after a reset (the old one goes first).
 static void RegisterSummon(Platform *p, HWND hwnd)
@@ -1077,6 +1154,7 @@ static void ReadSettings(Platform *p, AppInit *init, b32 headless)
         if (opacity.count) init->opacity = (f32)atof((const char *)opacity.data) / 100.0f;
         init->term_font = Term_ReadSetting(&p->arena, "font");
         init->agents = Term_ReadSetting(&p->arena, "agents");
+        init->shells = Term_ReadSetting(&p->arena, "shells");
         init->sidebar_hide = Term_ReadSetting(&p->arena, "sidebar_hide");
         init->hide_hidden = Str_Equal(Term_ReadSetting(&p->arena, "hidden_files"), S("off"));
         init->folder_sizes_off = Str_Equal(Term_ReadSetting(&p->arena, "folder_sizes"), S("off"));
@@ -1102,6 +1180,7 @@ static void ReadSettings(Platform *p, AppInit *init, b32 headless)
                              Str_EqualNoCase(reader_theme, S("lichen")) ? 3 : Str_EqualNoCase(reader_theme, S("moss")) ? 4 : 0;
         p->reader_pt = init->reader_pt;
         init->keep_active_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "keep_active"), S("off"));
+        init->update_check_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "update_check"), S("off"));
         init->paste_warning_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "paste_warning"), S("off"));
         init->win32_input_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "win32_input"), S("off"));
         String backdrop = Term_ReadSetting(&p->arena, "backdrop");
@@ -1233,14 +1312,8 @@ static void StepFrame(Platform *p, AppFrameInput *fi, b32 paint, b32 force_rende
     fi->sessions_meta_text = p->sessions_meta_text;
     p->sessions_meta_text = (String){0};   // once
     fi->pasted_image = Str_PushCopy(&p->scratch, (String){ p->pasted_image, p->pasted_image_len });
+    if (p->update_found) fi->update_version = Str_FromCStr(p->update_version);
     p->pasted_image_len = 0;
-    // --- voice mode: the dictation's state, what it heard and an error, once each ---
-    if (p->headless) {
-        fi->voice_text = p->fake_dictation_len ? Str_PushCopy(&p->scratch, (String){ p->fake_dictation, p->fake_dictation_len }) : (String){0};
-        p->fake_dictation_len = 0;
-    } else {
-        fi->voice_state = Voice_Poll(&p->scratch, &fi->voice_text, &fi->voice_message);
-    }
     ReadAccounts(p);
     fi->accounts_text = (String){ p->accounts_text, p->accounts_len };
     fi->accounts_version = p->accounts_version;
@@ -1417,8 +1490,6 @@ static void StepFrame(Platform *p, AppFrameInput *fi, b32 paint, b32 force_rende
     }
     if (out.read_clipboard) { p->want_clipboard = 1; p->wake_frame = p->frame; }
     // --- voice mode: dictation while the key is held, a reply read aloud (headless runs log them) ---
-    if (out.voice_start) { if (p->headless) Logf("headless", "voice: listening"); else Voice_Start(p->hwnd, Wake_Voice); }
-    if (out.voice_stop) { if (p->headless) Logf("headless", "voice: done"); else Voice_Stop(); }
     if (out.speak_stop && !p->headless) Voice_SpeakStop();
     if (out.speak_text.count) {
         if (p->headless) Logf("headless", "read aloud: %.*s", STR_ARG(out.speak_text));
@@ -1476,6 +1547,11 @@ static void StepFrame(Platform *p, AppFrameInput *fi, b32 paint, b32 force_rende
         }
     }
     if (out.open_url.count) OpenLink(p, out.open_url, (String){0});
+    if (out.update_dismiss && p->update_found) {
+        InterlockedExchange(&p->update_found, 0);
+        WriteUpdateFile(p->update_checked, p->update_latest, p->update_latest);
+        Logf("window", "update %s dismissed", p->update_latest);
+    }
     if (out.open_path.count) OpenLink(p, out.open_path, out.open_path_cwd);
     if (out.open_file.count) {
         Logf("app", "open %.*s", STR_ARG(out.open_file));
@@ -1638,9 +1714,11 @@ static void StepFrame(Platform *p, AppFrameInput *fi, b32 paint, b32 force_rende
         else Logf("window", "be a good programmer %s: couldn't update the global CLAUDE.md", state);
     }
     if (out.notify_title.count) Logf("window", "a web tab's notification, to the tray");
-    if (out.reset_settings) {
-        // --- settings.txt back to moss's own (headless runs never write it), read again for the app's next frame ---
-        if (p->headless) Logf("headless", "reset settings (settings.txt not written)");
+    if (out.reset_settings || out.reset_keys.count) {
+        // --- settings.txt back to moss's own, whole or some keys (headless runs never write it), read again for the
+        //     app's next frame ---
+        if (p->headless) Logf("headless", "reset settings %.*s (settings.txt not written)", STR_ARG(out.reset_keys));
+        else if (out.reset_keys.count) { Term_ResetSettingKeys(out.reset_keys); Logf("window", "settings reset to moss's defaults: %.*s", STR_ARG(out.reset_keys)); }
         else { Term_ResetSettings(); Logf("window", "settings reset to moss's defaults"); }
         p->reset_settings = (AppInit){0};
         ReadSettings(p, &p->reset_settings, p->headless);
@@ -1832,7 +1910,7 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
 
     switch (msg) {
     case Wake_Files:
-    case Wake_Voice:
+    case Wake_Update:
         p->wake_frame = p->frame;
         return 0;
     case Test_Command: {
@@ -2249,13 +2327,6 @@ static b32 NextToken(String *line, String *tok)
     return 1;
 }
 
-static String Trim(String s)
-{
-    while (s.count && (s.data[0] == ' ' || s.data[0] == '\t')) { s.data++; s.count--; }
-    while (s.count && (s.data[s.count - 1] == ' ' || s.data[s.count - 1] == '\t' || s.data[s.count - 1] == '\r')) s.count--;
-    return s;
-}
-
 static s64 ParseInt(String s)
 {
     char buf[32] = {0};
@@ -2372,12 +2443,14 @@ static void CompareImages(Headless *h, String a, String b, String diff)
     }
 }
 
-static void HeadlessKey(Headless *h, String k)
+// A key pressed and let go (`key`), or only pressed (`keydown`: held until `keyup`).
+static void HeadlessKey(Headless *h, String k, b32 down, b32 up_too)
 {
     u8 key = 0, mods = 0;
     u32 text = 0;
     if (!ParseKey(k, &key, &mods, &text)) { Logf("script", "key: unknown key %.*s", STR_ARG(k)); h->failed = 1; return; }
     Term_LatencyMark("key");
+    if (!down) goto let_go;
     UiKeyEvent *e = &h->events[h->event_count++];
     memset(e, 0, sizeof(*e));
     e->key = key;
@@ -2395,6 +2468,8 @@ static void HeadlessKey(Headless *h, String k)
     }
     h->mods_held = mods;
     HeadlessTick(h);
+    if (!up_too) return;
+let_go:;
     UiKeyEvent *up = &h->events[h->event_count++];
     memset(up, 0, sizeof(*up));
     up->key = key;
@@ -2424,7 +2499,7 @@ static int HeadlessMain(Platform *p, String script_text, String script_name)
     for (s64 at = 0; at < script_text.count && !p->quit; ) {
         s64 end = at;
         while (end < script_text.count && script_text.data[end] != '\n') end++;
-        String line = Trim((String){ script_text.data + at, end - at });
+        String line = Str_Trim((String){ script_text.data + at, end - at });
         at = end + 1;
         line_no++;
         if (!line.count || line.data[0] == '#') continue;
@@ -2432,7 +2507,7 @@ static int HeadlessMain(Platform *p, String script_text, String script_name)
         Logf("script", "%.*s", STR_ARG(line));
         String rest = line, cmd = {0};
         NextToken(&rest, &cmd);
-        rest = Trim(rest);
+        rest = Str_Trim(rest);
         if (Str_Equal(cmd, S("wait"))) {
             s64 n = rest.count ? ParseInt(rest) : 1;
             for (s64 i = 0; i < n && !p->quit; i++) HeadlessTick(&h);
@@ -2454,7 +2529,7 @@ static int HeadlessMain(Platform *p, String script_text, String script_name)
                 else if (ParseNamedArg(last, "timeout", &v)) timeout_ms = (u64)ParseInt(v);
                 else break;
                 text.count = Max(0, sp);
-                text = Trim(text);
+                text = Str_Trim(text);
             }
             u64 until = Time_NowMicros() + timeout_ms * 1000;
             b32 found = 0;
@@ -2469,8 +2544,13 @@ static int HeadlessMain(Platform *p, String script_text, String script_name)
                 h.failed = 1;
             }
         } else if (Str_Equal(cmd, S("waitlabel"))) {
-            // until a UI target with that label exists (a tab's name arriving from its shell)
-            u64 until = Time_NowMicros() + 10000000;
+            // until a UI target with that label exists (a tab's name arriving from its shell); "timeout=N" at the end
+            u64 timeout_ms = 10000;
+            s64 sp = rest.count - 1;
+            while (sp >= 0 && rest.data[sp] != ' ') sp--;
+            String v = {0};
+            if (ParseNamedArg((String){ rest.data + sp + 1, rest.count - sp - 1 }, "timeout", &v)) { timeout_ms = (u64)ParseInt(v); rest = Str_Trim((String){ rest.data, Max(0, sp) }); }
+            u64 until = Time_NowMicros() + timeout_ms * 1000;
             s32 x = 0, y = 0;
             while (!p->quit && !App_FindLabel(p->app, rest, &x, &y) && Time_NowMicros() < until) { HeadlessWaitServer(&h, 16); HeadlessTick(&h); }
             if (!App_FindLabel(p->app, rest, &x, &y)) { Logf("script", "waitlabel: timed out (%.*s)", STR_ARG(rest)); h.failed = 1; }
@@ -2489,8 +2569,8 @@ static int HeadlessMain(Platform *p, String script_text, String script_name)
                 quiet = (!p->last_changed && !p->last_animating) ? quiet + 1 : 0;
             }
             if (quiet < 2) Logf("script", "waitidle: still busy after %d ticks (changed %d, animating %d)", i, p->last_changed, p->last_animating);
-        } else if (Str_Equal(cmd, S("key"))) {
-            HeadlessKey(&h, rest);
+        } else if (Str_Equal(cmd, S("key")) || Str_Equal(cmd, S("keydown")) || Str_Equal(cmd, S("keyup"))) {
+            HeadlessKey(&h, rest, !Str_Equal(cmd, S("keyup")), !Str_Equal(cmd, S("keydown")));
         } else if (Str_Equal(cmd, S("drop"))) {
             // files dropped at the mouse as another program would (paths relative to the run's folder)
             Arena_Clear(&p->drop_arena);
@@ -2565,10 +2645,6 @@ static int HeadlessMain(Platform *p, String script_text, String script_name)
         } else if (Str_Equal(cmd, S("clipboard"))) {
             // "clipboard some text" (\n for a line break): what a paste gets
             p->fake_clipboard_len = ScriptText(p->fake_clipboard, sizeof(p->fake_clipboard), rest);
-        } else if (Str_Equal(cmd, S("voice"))) {
-            // "voice some text" (\n for a line break): what the next dictation hears
-            p->fake_dictation_len = ScriptText(p->fake_dictation, sizeof(p->fake_dictation), rest);
-            HeadlessTick(&h);
         } else if (Str_Equal(cmd, S("mods"))) {
             // held for the clicks that follow: "mods ctrl", "mods ctrl+shift", "mods none"
             h.mods_held = 0;
@@ -2833,6 +2909,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev_instance, PWSTR cmd_line,
     // --- settings and the session ---
     AppInit init = {0};
     init.headless = headless;
+    {
+        // tests: MOSS_TEST_UPDATE=0.2.0 stands in for the update check finding that version; =check runs the real one
+        // here and now (it logs what GitHub said)
+        WCHAR v[32] = {0};
+        if (GetEnvironmentVariableW(L"MOSS_TEST_UPDATE", v, 32) && !wcscmp(v, L"check")) UpdateCheckThread(p);
+        else if (v[0]) {
+            WideCharToMultiByte(CP_UTF8, 0, v, -1, p->update_version, sizeof(p->update_version), NULL, NULL);
+            p->update_found = 1;
+        }
+    }
     ReadSettings(p, &init, headless);
     p->term_font = init.term_font;
     init.good_programmer = !headless && Term_GoodProgrammer();
@@ -2883,6 +2969,126 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev_instance, PWSTR cmd_line,
         }
         if (block) FreeEnvironmentStringsW(block);
         init.environment = (String){ env.data, env.count };
+        // --- other shells on this machine, for the new tab menu: PowerShell 7, Windows PowerShell, Git Bash, WSL's
+        //     distros (headless runs: none, so their frames are the same everywhere) ---
+        if (!headless) {
+            WCHAR sys[MAX_PATH] = {0}, pf[MAX_PATH] = {0}, exe[MAX_PATH] = {0}, line[MAX_PATH + 64] = {0};
+            GetSystemDirectoryW(sys, MAX_PATH);
+            GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH);
+            for (s32 k = 0; k < 3; k++) {
+                exe[0] = 0;
+                if (k == 0 && !SearchPathW(NULL, L"pwsh.exe", NULL, MAX_PATH, exe, NULL)) swprintf_s(exe, MAX_PATH, L"%s\\PowerShell\\7\\pwsh.exe", pf);
+                if (k == 1) swprintf_s(exe, MAX_PATH, L"%s\\WindowsPowerShell\\v1.0\\powershell.exe", sys);
+                if (k == 2) {
+                    // Git for Windows' bash: ...\Git\cmd\git.exe -> ...\Git\bin\bash.exe
+                    WCHAR git[MAX_PATH] = {0};
+                    if (SearchPathW(NULL, L"git.exe", NULL, MAX_PATH, git, NULL)) {
+                        WCHAR *slash = wcsrchr(git, L'\\');
+                        if (slash) *slash = 0;
+                        slash = wcsrchr(git, L'\\');
+                        if (slash) { *slash = 0; swprintf_s(exe, MAX_PATH, L"%s\\bin\\bash.exe", git); }
+                    }
+                    if (!exe[0] || GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) swprintf_s(exe, MAX_PATH, L"%s\\Git\\bin\\bash.exe", pf);
+                }
+                if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) continue;
+                swprintf_s(line, ArrayCount(line), k == 2 ? L"\"%s\" --login -i" : L"\"%s\" -NoLogo", exe);
+                static const char *const names[] = { "PowerShell", "Windows PowerShell", "Git Bash" };
+                init.found_shells[init.found_shell_count].name = Str_FromCStr(names[k]);
+                init.found_shells[init.found_shell_count++].command = Utf16ToUtf8(&p->arena, (WString){ (u16 *)line, (s64)wcslen(line) });
+            }
+            HKEY lxss = NULL;
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Lxss", 0, KEY_READ, &lxss) == ERROR_SUCCESS) {
+                WCHAR sub[64] = {0};
+                for (DWORD i = 0; init.found_shell_count < (s32)ArrayCount(init.found_shells); i++) {
+                    DWORD sub_len = ArrayCount(sub);
+                    if (RegEnumKeyExW(lxss, i, sub, &sub_len, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
+                    WCHAR name[128] = {0};
+                    DWORD name_size = sizeof(name);
+                    if (RegGetValueW(lxss, sub, L"DistributionName", RRF_RT_REG_SZ, NULL, name, &name_size) != ERROR_SUCCESS) continue;
+                    if (!_wcsnicmp(name, L"docker-desktop", 14)) continue;   // Docker's own, not a shell
+                    swprintf_s(line, ArrayCount(line), L"\"%s\\wsl.exe\" -d %s", sys, name);
+                    init.found_shells[init.found_shell_count].name = Utf16ToUtf8(&p->arena, (WString){ (u16 *)name, (s64)wcslen(name) });
+                    init.found_shells[init.found_shell_count++].command = Utf16ToUtf8(&p->arena, (WString){ (u16 *)line, (s64)wcslen(line) });
+                }
+                RegCloseKey(lxss);
+            }
+            for (s32 k = 0; k < init.found_shell_count; k++) Logf("window", "shell: %.*s", STR_ARG(init.found_shells[k].command));
+        }
+        {
+            // --- what a new user may be missing (the welcome page and the settings say how to get it): Git for Windows'
+            //     unix tools, Claude Code, Visual Studio with C++. Headless runs: nothing missing, unless
+            //     MOSS_TEST_MISSING names some (unix, claude, vs) ---
+            WCHAR found[MAX_PATH] = {0}, dir[MAX_PATH] = {0}, test_missing[64] = {0};
+            if (GetEnvironmentVariableW(L"MOSS_TEST_MISSING", test_missing, 64)) {
+                init.missing_unix_tools = wcsstr(test_missing, L"unix") != NULL;
+                init.missing_claude = wcsstr(test_missing, L"claude") != NULL;
+                init.missing_vs = wcsstr(test_missing, L"vs") != NULL;
+            } else if (!headless) {
+                // unix tools: ls on PATH, else next to the git on PATH, else Git's usual folders (as clink's moss.lua looks)
+                b32 unix_tools = SearchPathW(NULL, L"ls.exe", NULL, MAX_PATH, found, NULL) != 0;
+                WCHAR git[MAX_PATH] = {0};
+                if (!unix_tools && SearchPathW(NULL, L"git.exe", NULL, MAX_PATH, git, NULL)) {
+                    swprintf_s(dir, MAX_PATH, L"%s\\..\\..\\usr\\bin\\ls.exe", git);
+                    unix_tools = GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+                    swprintf_s(dir, MAX_PATH, L"%s\\..\\..\\..\\usr\\bin\\ls.exe", git);
+                    unix_tools |= GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+                }
+                static const WCHAR *const git_roots[] = { L"ProgramFiles", L"ProgramFiles(x86)" };
+                for (s32 k = 0; k < 2 && !unix_tools; k++) {
+                    WCHAR root[MAX_PATH] = {0};
+                    if (!GetEnvironmentVariableW(git_roots[k], root, MAX_PATH)) continue;
+                    swprintf_s(dir, MAX_PATH, L"%s\\Git\\usr\\bin\\ls.exe", root);
+                    unix_tools = GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+                }
+                WCHAR local[MAX_PATH] = {0}, profile[MAX_PATH] = {0};
+                GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+                GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
+                swprintf_s(dir, MAX_PATH, L"%s\\Programs\\Git\\usr\\bin\\ls.exe", local);
+                unix_tools |= GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+                swprintf_s(dir, MAX_PATH, L"%s\\scoop\\apps\\git\\current\\usr\\bin\\ls.exe", profile);
+                unix_tools |= GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+                init.missing_unix_tools = !unix_tools;
+                // Claude Code: on PATH, or where its installer puts it
+                swprintf_s(dir, MAX_PATH, L"%s\\.local\\bin\\claude.exe", profile);
+                init.missing_claude = !SearchPathW(NULL, L"claude.exe", NULL, MAX_PATH, found, NULL) && !SearchPathW(NULL, L"claude.cmd", NULL, MAX_PATH, found, NULL) &&
+                                      GetFileAttributesW(dir) == INVALID_FILE_ATTRIBUTES;
+                // Visual Studio with C++: <Program Files (x86 too)>\Microsoft Visual Studio\<version>\<edition>\VC\Auxiliary\Build\vcvars64.bat
+                b32 vs = 0;
+                for (s32 k = 0; k < 2 && !vs; k++) {
+                    WCHAR root[MAX_PATH] = {0}, pattern[MAX_PATH] = {0};
+                    if (!GetEnvironmentVariableW(git_roots[k], root, MAX_PATH)) continue;
+                    swprintf_s(pattern, MAX_PATH, L"%s\\Microsoft Visual Studio\\*", root);
+                    WIN32_FIND_DATAW version = {0};
+                    HANDLE versions = FindFirstFileW(pattern, &version);
+                    while (versions != INVALID_HANDLE_VALUE && !vs) {
+                        if ((version.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && version.cFileName[0] != L'.') {
+                            WCHAR editions_pattern[MAX_PATH] = {0};
+                            swprintf_s(editions_pattern, MAX_PATH, L"%s\\Microsoft Visual Studio\\%s\\*", root, version.cFileName);
+                            WIN32_FIND_DATAW edition = {0};
+                            HANDLE editions = FindFirstFileW(editions_pattern, &edition);
+                            while (editions != INVALID_HANDLE_VALUE && !vs) {
+                                swprintf_s(dir, MAX_PATH, L"%s\\Microsoft Visual Studio\\%s\\%s\\VC\\Auxiliary\\Build\\vcvars64.bat", root, version.cFileName, edition.cFileName);
+                                vs = edition.cFileName[0] != L'.' && GetFileAttributesW(dir) != INVALID_FILE_ATTRIBUTES;
+                                if (!FindNextFileW(editions, &edition)) break;
+                            }
+                            if (editions != INVALID_HANDLE_VALUE) FindClose(editions);
+                        }
+                        if (!FindNextFileW(versions, &version)) break;
+                    }
+                    if (versions != INVALID_HANDLE_VALUE) FindClose(versions);
+                }
+                init.missing_vs = !vs;
+            }
+            Logf("window", "missing: %s%s%s", init.missing_unix_tools ? "unix tools " : "", init.missing_claude ? "claude " : "", init.missing_vs ? "visual studio" : "");
+        }
+        {
+            // the icon as a picture, next to moss.exe (the welcome page's)
+            WCHAR icon[MAX_PATH] = {0};
+            GetModuleFileNameW(NULL, icon, MAX_PATH);
+            WCHAR *slash = wcsrchr(icon, L'\\');
+            if (slash) wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - icon), L"moss-icon.png");
+            if (GetFileAttributesW(icon) != INVALID_FILE_ATTRIBUTES) init.icon_path = Utf16ToUtf8(&p->arena, (WString){ (u16 *)icon, (s64)wcslen(icon) });
+        }
         static const struct { const char *name; const KNOWNFOLDERID *id; } known[] = {
             { "Home", &FOLDERID_Profile }, { "Desktop", &FOLDERID_Desktop }, { "Documents", &FOLDERID_Documents },
             { "Downloads", &FOLDERID_Downloads }, { "Pictures", &FOLDERID_Pictures }, { "Music", &FOLDERID_Music },
@@ -2950,6 +3156,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev_instance, PWSTR cmd_line,
         p->id_atom = GlobalAddAtomW(id);
         p->summons = !window_name && !test;
         RegisterSummon(p, hwnd);
+        if (p->summons && !instance_name && !Str_EqualNoCase(Term_ReadSetting(&p->arena, "update_check"), S("off"))) {
+            HANDLE checker = CreateThread(NULL, 0, UpdateCheckThread, p, 0, NULL);
+            if (checker) CloseHandle(checker);
+        }
         SetPropW(hwnd, L"moss.id", (HANDLE)(uintptr_t)p->id_atom);
         SetTimer(hwnd, Keep_Timer, 20000, NULL);
         p->dpi = GetDpiForWindow(hwnd);

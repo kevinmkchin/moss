@@ -13,6 +13,7 @@
 enum { Font_Ui = 0, Font_UiSmall = 1, Font_UiBold = 2, Font_Icon = 3, Font_IconSmall = 4, Font_Mono = 5, Font_Read = 6, Font_ReadBold = 7, Font_ReadHead = 8, Font_ReadItalic = 9, Font_Count = 10 };
 
 typedef struct AppPlace { String name, path; } AppPlace;
+typedef struct AppShell { String name, command; } AppShell;   // another shell for a new tab: its name, its command line
 // A picture for the image viewer, decoded (scaled down to fit 4K) and on the GPU; failed: it couldn't be read.
 typedef struct AppImage { String path; u64 texture; s32 w, h, full_w, full_h; b32 failed; } AppImage;   // a known folder: Home, Desktop, Documents, ...
 
@@ -53,6 +54,7 @@ typedef struct AppInit {
     f32 opacity;                // settings.txt `opacity` (20-100 %, as 0..1): terminals' default backgrounds
     String term_font;           // settings.txt `font`: the terminal font family
     String agents;              // settings.txt `agents` (the server's agent names; empty = its defaults)
+    String shells;              // settings.txt `shells`: the user's own, "Name = command line | ..." 
     String sidebar_hide;        // settings.txt `sidebar_hide`: folders (';' between) whose sessions the sidebar leaves out
     b32 hide_hidden;            // settings.txt `hidden_files = off`
     b32 folder_sizes_off;       // settings.txt `folder_sizes = off`
@@ -71,6 +73,7 @@ typedef struct AppInit {
     f32 reader_pt;              // settings.txt `reader_size` (the conversation's text, pt; 0 = 10)
     u8 reader_theme;            // settings.txt `reader_theme`: 0 the window's, 1 paper, 2 evening, 3 lichen, 4 moss
     b32 keep_active_off;        // settings.txt `keep_active = off`: Windows' idle timer runs out while moss is in front
+    b32 update_check_off;       // settings.txt `update_check = off`: never asks GitHub for a newer moss
     b32 paste_warning_off;      // settings.txt `paste_warning = off`
     b32 win32_input_off;        // settings.txt `win32_input = off`: keys as plain VT even when ConPTY asks for more
     b32 explorer_menu;          // Explorer has "Open in moss" (registered for this user)
@@ -80,11 +83,15 @@ typedef struct AppInit {
     String environment;         // the window's environment, NAME=value a line (%NAME% in typed paths)
     s32 place_count;            // the known folders, for the go-to box's Places
     AppPlace places[8];
+    s32 found_shell_count;      // other shells on this machine (PowerShell, Git Bash, WSL's distros): the new tab menu's
+    AppShell found_shells[8];
     String paths_text;          // paths.txt: `recent <path>` (newest first) and `bookmark <path>` lines
     String web_history_text;    // web-history.txt: `<last visit, s> <visits> <url>\t<title>` lines, newest first
+    String icon_path;           // moss-icon.png next to moss.exe: the welcome page's icon (empty when it isn't there)
+    b32 missing_unix_tools;     // no ls.exe on PATH or with Git for Windows: the welcome page says how to get them
+    b32 missing_claude;         // no Claude Code (claude.exe / claude.cmd on PATH, or ~\.local\bin\claude.exe)
+    b32 missing_vs;             // no Visual Studio with C++ (its vcvars64.bat): the settings' build tools row says so
 } AppInit;
-
-enum { VoiceState_Idle, VoiceState_Listening, VoiceState_Finishing };   // dictation (term_voice.cpp)
 
 typedef struct AppFrameInput {
     UiInput input;
@@ -108,9 +115,7 @@ typedef struct AppFrameInput {
     b32 tabs_received;          // the server has sent its tab list since the window connected
     String clipboard_text;      // only when the app asked for it last frame (AppOutput.read_clipboard)
     String pasted_image;        // the clipboard's picture saved as a PNG (AppOutput.save_clipboard_image): its path
-    u8 voice_state;             // VoiceState_*: dictation listening (the key held) or finishing
-    String voice_text;          // what was dictated, once, when it's done
-    String voice_message;       // a dictation error, once
+    String update_version;      // a newer moss release than this build ("0.2.0"; the update check), not dismissed
     s64 session_count;          // Claude Code's sessions, newest first (while AppOutput.want_sessions)
     const TermSession *sessions;
     String session_hits_text;   // the last search of every transcript (AppOutput.session_search): its text, and its hits
@@ -240,12 +245,11 @@ typedef struct AppOutput {
     // --- other side effects ---
     b32 read_clipboard;         // put the clipboard text in the next frame's input
     b32 save_clipboard_image;   // the clipboard's picture, when it has one and no text, as a PNG (AppFrameInput.pasted_image)
-    b32 voice_start;            // start dictating (the key went down); the text comes back in AppFrameInput.voice_text
-    b32 voice_stop;             // the key came up: finish what was heard
     b32 speak_stop;             // stop reading aloud
     String speak_text;          // read this aloud (replaces what's being read)
     b32 clipboard_set;          String clipboard_text;
     String open_url;            // ShellExecute an http(s) link
+    b32 update_dismiss;         // not this version: the update notice goes until a newer one
     String open_path;           // a path Ctrl+clicked in a terminal (maybe with :line:col), relative to open_path_cwd
     String open_path_cwd;
     u32 link_tab, link_id;      // an OSC 8 link Ctrl+clicked: the server sends its URI to open (TermClient_TakeLink)
@@ -267,6 +271,7 @@ typedef struct AppOutput {
     u8 start_with_windows;      // 1: start term's server at sign-in, 2: don't
     u8 good_programmer;         // 1: the principles into the global CLAUDE.md, 2: out of it
     b32 reset_settings;         // settings.txt back to moss's own (the old one kept), read again: AppFrameInput.settings
+    String reset_keys;          // these settings.txt keys (spaces between) back to moss's own, read again the same way
     u32 tear_off_tab;           // this tab goes to another window: the one under the mouse (tear_off_drop), else a new one
     b32 tear_off_drop;          // dragged out of the window: where the mouse is decides
     b32 tear_off_last;          // it's the window's only tab: only into another window

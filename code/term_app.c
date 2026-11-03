@@ -41,15 +41,25 @@ enum {
 enum {
     Cmd_None, Cmd_NewTab, Cmd_NewAgentTab, Cmd_CloseTab, Cmd_SplitRight, Cmd_SplitDown, Cmd_FocusLeft, Cmd_FocusRight,
     Cmd_FocusUp, Cmd_FocusDown, Cmd_NextTab, Cmd_PrevTab, Cmd_NextPane, Cmd_EvenPanes, Cmd_ZoomIn, Cmd_ZoomOut, Cmd_ZoomReset,
-    Cmd_Fullscreen, Cmd_Copy, Cmd_Paste, Cmd_ScrollPageUp, Cmd_ScrollPageDown, Cmd_ScrollBottom, Cmd_NextTheme,
+    Cmd_Fullscreen, Cmd_Copy, Cmd_Paste, Cmd_ScrollPageUp, Cmd_ScrollPageDown, Cmd_ScrollBottom,
     Cmd_Palette, Cmd_Profile, Cmd_DebugOverlay, Cmd_CloseWindow, Cmd_ToggleBrowser, Cmd_PrevCommand, Cmd_NextCommand, Cmd_Sessions, Cmd_Settings, Cmd_TearOff,
     Cmd_Find, Cmd_Search, Cmd_RenameTab, Cmd_ZoomPane, Cmd_ClearScrollback, Cmd_CopyAll, Cmd_Broadcast, Cmd_Topmost, Cmd_Duplicate,
     Cmd_ResizeLeft, Cmd_ResizeRight, Cmd_ResizeUp, Cmd_ResizeDown, Cmd_GoTo, Cmd_Bookmark, Cmd_FocusMode, Cmd_NewWebTab,
-    Cmd_NewClaudeAs, Cmd_AddAccount, Cmd_Compose, Cmd_Reader, Cmd_Voice,
+    Cmd_NewClaudeAs, Cmd_AddAccount, Cmd_Compose, Cmd_Reader, Cmd_Voice, Cmd_NewShellTab, Cmd_Welcome,
     Cmd_Count
 };
 
 typedef struct CommandDef { const char *name; const char *label; u8 key; u8 mods; } CommandDef;
+
+// The palette with nothing typed: these, the ones people reach for first; the rest (keys anyone uses by heart: focus and
+// resize arrows, tab cycling, text size, copy and paste, scrolling; things a click does: rename, move to a window, the
+// bookmark star; the rarely used: even out, copy everything, type into every pane, always on top, the profiler) come up
+// once something's typed.
+static const u8 g_PaletteList[] = {
+    Cmd_NewTab, Cmd_NewAgentTab, Cmd_Sessions, Cmd_ToggleBrowser, Cmd_GoTo, Cmd_Find, Cmd_SplitRight, Cmd_SplitDown,
+    Cmd_NewShellTab, Cmd_NewWebTab, Cmd_Duplicate, Cmd_CloseTab, Cmd_Settings, Cmd_Reader, Cmd_Compose, Cmd_NewClaudeAs,
+    Cmd_ZoomPane, Cmd_FocusMode, Cmd_Fullscreen,
+};
 
 static const CommandDef g_Commands[Cmd_Count] = {
     [Cmd_NewTab]        = { "new_tab", "New tab", Key_A + 'T' - 'A', Mod_Ctrl | Mod_Shift },
@@ -74,12 +84,11 @@ static const CommandDef g_Commands[Cmd_Count] = {
     [Cmd_ScrollPageUp]  = { "scroll_page_up", "Scroll up a page", Key_PageUp, Mod_Shift },
     [Cmd_ScrollPageDown]= { "scroll_page_down", "Scroll down a page", Key_PageDown, Mod_Shift },
     [Cmd_ScrollBottom]  = { "scroll_bottom", "Scroll to the bottom", Key_End, Mod_Shift },
-    [Cmd_NextTheme]     = { "next_theme", "Next theme", 0, 0 },
     [Cmd_Palette]       = { "palette", "Command palette", Key_A + 'P' - 'A', Mod_Ctrl | Mod_Shift },
     [Cmd_Profile]       = { "profile", "Log a profile of the last frames", Key_F1 + 9, Mod_Ctrl | Mod_Alt | Mod_Shift },
     [Cmd_DebugOverlay]  = { "debug_overlay", "Debug overlay", Key_F1 + 11, Mod_Ctrl | Mod_Alt | Mod_Shift },
     [Cmd_CloseWindow]   = { "close_window", "Close the window (tabs keep running)", 0, 0 },
-    [Cmd_ToggleBrowser] = { "toggle_browser", "Files / shell", Key_A + 'E' - 'A', Mod_Ctrl | Mod_Shift },
+    [Cmd_ToggleBrowser] = { "toggle_browser", "Files or the shell", Key_A + 'E' - 'A', Mod_Ctrl | Mod_Shift },
     [Cmd_Sessions]      = { "sessions", "Claude Code sessions", Key_A + 'S' - 'A', Mod_Ctrl | Mod_Shift },
     [Cmd_PrevCommand]   = { "prev_command", "Scroll to the previous command", Key_Up, Mod_Ctrl | Mod_Shift },
     [Cmd_NextCommand]   = { "next_command", "Scroll to the next command", Key_Down, Mod_Ctrl | Mod_Shift },
@@ -90,68 +99,72 @@ static const CommandDef g_Commands[Cmd_Count] = {
     [Cmd_Find]          = { "find", "Find", Key_A + 'F' - 'A', Mod_Ctrl },
     [Cmd_Search]        = { "search", "Search (as vim's /)", Key_Slash, Mod_Ctrl },
     [Cmd_RenameTab]     = { "rename_tab", "Rename tab", 0, 0 },
-    [Cmd_ZoomPane]      = { "zoom_pane", "Zoom the pane (again: back)", Key_A + 'Z' - 'A', Mod_Ctrl | Mod_Shift },
+    [Cmd_ZoomPane]      = { "zoom_pane", "Zoom the pane", Key_A + 'Z' - 'A', Mod_Ctrl | Mod_Shift },
     [Cmd_ResizeLeft]    = { "resize_left", "Move the pane's edge left", Key_Left, Mod_Alt | Mod_Shift },
     [Cmd_ResizeRight]   = { "resize_right", "Move the pane's edge right", Key_Right, Mod_Alt | Mod_Shift },
     [Cmd_ResizeUp]      = { "resize_up", "Move the pane's edge up", Key_Up, Mod_Alt | Mod_Shift },
     [Cmd_ResizeDown]    = { "resize_down", "Move the pane's edge down", Key_Down, Mod_Alt | Mod_Shift },
     [Cmd_CopyAll]       = { "copy_all", "Copy everything in the terminal", 0, 0 },
-    [Cmd_Duplicate]     = { "duplicate_tab", "Duplicate the tab (its shell, its folder)", Key_A + 'D' - 'A', Mod_Ctrl | Mod_Shift },
-    [Cmd_Topmost]       = { "always_on_top", "Always on top (again: not)", 0, 0 },
-    [Cmd_Broadcast]     = { "broadcast", "Type into every pane (again: just the focused one)", 0, 0 },
+    [Cmd_Duplicate]     = { "duplicate_tab", "Duplicate the tab", Key_A + 'D' - 'A', Mod_Ctrl | Mod_Shift },
+    [Cmd_Topmost]       = { "always_on_top", "Always on top", 0, 0 },
+    [Cmd_Broadcast]     = { "broadcast", "Type into every pane", 0, 0 },
     [Cmd_ClearScrollback] = { "clear_scrollback", "Clear the scrollback", Key_A + 'K' - 'A', Mod_Ctrl | Mod_Shift },
     [Cmd_GoTo]          = { "go_to", "Go to a folder", Key_A + 'G' - 'A', Mod_Ctrl | Mod_Shift },
-    [Cmd_Bookmark]      = { "bookmark", "Bookmark this folder (again: not)", 0, 0 },
-    [Cmd_Reader]        = { "chat_mode", "Claude tab: chat mode or its terminal", Key_A + 'R' - 'A', Mod_Ctrl | Mod_Shift },
-    [Cmd_Compose]       = { "compose", "Write a prompt (Ctrl+Enter sends it to the terminal)", Key_A + 'I' - 'A', Mod_Ctrl | Mod_Shift },
-    [Cmd_FocusMode]     = { "focus_mode", "Focus: this pane alone, nothing else (again: back)", Key_A + 'F' - 'A', Mod_Ctrl | Mod_Shift },
+    [Cmd_Bookmark]      = { "bookmark", "Bookmark this folder", 0, 0 },
+    [Cmd_Reader]        = { "chat_mode", "Chat mode or the terminal (a claude tab)", Key_A + 'R' - 'A', Mod_Ctrl | Mod_Shift },
+    [Cmd_Compose]       = { "compose", "Write a prompt (the composer)", Key_A + 'I' - 'A', Mod_Ctrl | Mod_Shift },
+    [Cmd_FocusMode]     = { "focus_mode", "Focus: this pane alone", Key_A + 'F' - 'A', Mod_Ctrl | Mod_Shift },
     [Cmd_NewWebTab]     = { "new_web_tab", "New web tab", Key_A + 'B' - 'A', Mod_Ctrl | Mod_Shift },
-    [Cmd_Voice]         = { "voice", "Dictate into the chat prompt or composer (hold the key)", Key_RAlt, Mod_Alt },
+    [Cmd_Voice]         = { "voice", "Dictate into a claude tab's prompt (hold the key)", Key_RAlt, Mod_Alt },
+    [Cmd_NewShellTab]   = { "new_shell_tab", "New tab with another shell", Key_Space, Mod_Ctrl | Mod_Shift },
+    [Cmd_Welcome]       = { "welcome", "Welcome page", 0, 0 },
 };
 
-// --- settings: the palette's settings mode (Ctrl+,), a row each; a change applies at once and goes to settings.txt ---
+// --- settings: the palette's settings mode (Ctrl+,): a tab per category down its left (typing searches them all), a row
+//     each; a change applies at once and goes to settings.txt. In category order: the tabs come from the groups ---
 enum {
-    Setting_Theme, Setting_Font, Setting_FontSize, Setting_Ligatures, Setting_Opacity, Setting_Backdrop, Setting_Background, Setting_BackgroundStrength, Setting_Cursor, Setting_CursorBlink,
-    Setting_DimUnfocused, Setting_KeepActive,
-    Setting_CopyOnSelect, Setting_Notifications, Setting_VsEnv, Setting_HiddenFiles, Setting_FolderSizes,
-    Setting_Agent, Setting_Agents, Setting_ClaudeChat, Setting_ReadAloud, Setting_SidebarHide, Setting_GoodProgrammer, Setting_ReaderTheme, Setting_ReaderSize, Setting_StartWithWindows, Setting_ExplorerMenu, Setting_OpenFolder, Setting_Reset,
+    Setting_Theme, Setting_Font, Setting_FontSize, Setting_Ligatures, Setting_Cursor, Setting_Opacity, Setting_Backdrop,
+    Setting_Background, Setting_BackgroundStrength, Setting_DimUnfocused,
+    Setting_CopyOnSelect, Setting_VsEnv, Setting_Shells,
+    Setting_ClaudeChat, Setting_ReaderTheme, Setting_ReaderSize, Setting_ReadAloud, Setting_Agent, Setting_GoodProgrammer,
+    Setting_HiddenFiles, Setting_FolderSizes,
+    Setting_StartWithWindows, Setting_ExplorerMenu, Setting_Notifications, Setting_KeepActive, Setting_UpdateCheck, Setting_OpenFolder, Setting_Reset,
     Setting_Count
 };
 enum { SettingKind_Choice, SettingKind_Bool, SettingKind_Text, SettingKind_Action };
-typedef struct SettingDef { const char *group, *label, *note; u8 kind; } SettingDef;
+typedef struct SettingDef { const char *group, *label, *note; u8 kind; const char *keys; } SettingDef;   // keys: its settings.txt keys (a page's reset)
 
 static const SettingDef g_Settings[Setting_Count] = {
-    [Setting_Theme]         = { "Appearance", "Theme", "", SettingKind_Choice },
-    [Setting_Font]          = { "Appearance", "Font", "monospace fonts installed", SettingKind_Choice },
-    [Setting_FontSize]      = { "Appearance", "Text size", "Ctrl+= / Ctrl+-", SettingKind_Choice },
-    [Setting_Ligatures]     = { "Appearance", "Ligatures", "-> != === drawn as one, in fonts that have them (Cascadia Code)", SettingKind_Bool },
-    [Setting_Opacity]       = { "Appearance", "Opacity", "the terminals' background", SettingKind_Choice },
-    [Setting_Backdrop]      = { "Appearance", "Behind the window", "seen through the terminals below 100% opacity", SettingKind_Choice },
-    [Setting_Background]    = { "Appearance", "Background image", "behind the terminals, across the panes", SettingKind_Action },
-    [Setting_BackgroundStrength] = { "Appearance", "Background image strength", "how much of it shows through", SettingKind_Choice },
-    [Setting_Cursor]        = { "Appearance", "Cursor", "when the program asks for none", SettingKind_Choice },
-    [Setting_CursorBlink]   = { "Appearance", "Cursor blinks", "", SettingKind_Bool },
-    [Setting_DimUnfocused]  = { "Appearance", "Dim the panes not in focus", "the focused one stands out", SettingKind_Bool },
-    [Setting_KeepActive]    = { "More", "Keep me active", "while moss is in front, Slack and the like don't go away (the light by the window buttons)", SettingKind_Bool },
-    [Setting_CopyOnSelect]  = { "Terminal", "Copy on select", "a finished selection goes to the clipboard", SettingKind_Bool },
-    [Setting_Agent]         = { "Agents", "Agent command", "what Ctrl+Shift+A starts", SettingKind_Text },
-    [Setting_Agents]        = { "Agents", "Agent programs", "tabs running these show as agents", SettingKind_Text },
-    [Setting_SidebarHide]   = { "Agents", "Sessions left out of the sidebar", "in these folders (; between), unless a shell is in one", SettingKind_Text },
-    [Setting_ClaudeChat]    = { "Agents", "Claude tabs in chat mode", "the conversation to read and a prompt; Ctrl+Shift+R flips a tab", SettingKind_Bool },
-    [Setting_ReadAloud]     = { "Agents", "Read replies aloud", "a finished reply of a claude tab in chat mode, spoken (Windows' voice)", SettingKind_Bool },
-    [Setting_GoodProgrammer] = { "Agents", "Be a good programmer", "your principles (good-programmer.md) in every Claude Code session", SettingKind_Bool },
-    [Setting_ReaderTheme]   = { "Chat mode", "Colors", "the window's (see-through as it is), or a page: Paper, Evening, Lichen, Moss", SettingKind_Choice },
-    [Setting_ReaderSize]    = { "Chat mode", "Text size", "Ctrl+= / Ctrl+- in chat mode", SettingKind_Choice },
-    [Setting_HiddenFiles]   = { "Files", "Show hidden files", "Ctrl+H", SettingKind_Bool },
-    [Setting_FolderSizes]   = { "Files", "Folder sizes", "local SSDs, measured in the background", SettingKind_Bool },
-    [Setting_Notifications] = { "Shell", "Notifications", "when a tab off screen wants you", SettingKind_Bool },
-    [Setting_VsEnv]         = { "Shell", "Visual Studio build tools", "in new tabs", SettingKind_Bool },
-    [Setting_StartWithWindows] = { "More", "Start with Windows", "tabs come back at sign-in, in the tray", SettingKind_Bool },
-    [Setting_ExplorerMenu]  = { "More", "\"Open in moss\" in Explorer", "on folders and their background", SettingKind_Bool },
-    [Setting_OpenFolder]    = { "More", "Open the settings folder", "settings.txt and the shell setup", SettingKind_Action },
-    [Setting_Reset]         = { "More", "Reset to moss's defaults", "settings.txt as moss ships it; the old one kept as settings-old.txt", SettingKind_Action },
+    [Setting_Theme]         = { "Appearance", "Theme", "the terminals' colors; the window's are made from them", SettingKind_Choice, "theme" },
+    [Setting_Font]          = { "Appearance", "Font", "the monospace fonts installed", SettingKind_Choice, "font" },
+    [Setting_FontSize]      = { "Appearance", "Text size", "Ctrl+= / Ctrl+- / Ctrl+0", SettingKind_Choice, "font_size" },
+    [Setting_Ligatures]     = { "Appearance", "Ligatures", "-> != === drawn as one, in fonts that have them (Cascadia Code)", SettingKind_Bool, "ligatures" },
+    [Setting_Cursor]        = { "Appearance", "Cursor", "when the program asks for none", SettingKind_Choice, "cursor cursor_blink" },
+    [Setting_Opacity]       = { "Appearance", "Opacity", "the terminals' background", SettingKind_Choice, "opacity" },
+    [Setting_Backdrop]      = { "Appearance", "Behind the window", "what shows through below 100% opacity", SettingKind_Choice, "backdrop" },
+    [Setting_Background]    = { "Appearance", "Background image", "behind the terminals, across the panes", SettingKind_Action, "background_image" },
+    [Setting_BackgroundStrength] = { "Appearance", "Background image strength", "how much of it shows through", SettingKind_Choice, "background_strength" },
+    [Setting_DimUnfocused]  = { "Appearance", "Dim the panes not in focus", "with more than one pane, the focused one stands out", SettingKind_Bool, "dim_unfocused" },
+    [Setting_CopyOnSelect]  = { "Terminal", "Copy on select", "a finished selection goes to the clipboard", SettingKind_Bool, "copy_on_select" },
+    [Setting_VsEnv]         = { "Terminal", "Visual Studio build tools", "cl, msbuild and the rest in new tabs", SettingKind_Bool, "vs_env" },
+    [Setting_Shells]        = { "Terminal", "Your own shells", "for the new tab menu (right-click +, Ctrl+Shift+Space): Name = command line, | between", SettingKind_Text, "shells" },
+    [Setting_ClaudeChat]    = { "Claude", "Chat mode", "a claude tab as its conversation and a prompt; Ctrl+Shift+R flips one", SettingKind_Bool, "claude_chat" },
+    [Setting_ReaderTheme]   = { "Claude", "Chat colors", "the window's, or a page: Paper, Evening, Lichen, Moss", SettingKind_Choice, "reader_theme" },
+    [Setting_ReaderSize]    = { "Claude", "Chat text size", "Ctrl+= / Ctrl+- in chat mode", SettingKind_Choice, "reader_size" },
+    [Setting_ReadAloud]     = { "Claude", "Read replies aloud", "a finished reply in chat mode, in Windows' voice", SettingKind_Bool, "read_aloud" },
+    [Setting_Agent]         = { "Claude", "Agent command", "what Ctrl+Shift+A starts", SettingKind_Text, "agent" },
+    [Setting_GoodProgrammer] = { "Claude", "Be a good programmer", "your principles (good-programmer.md) in every Claude Code session", SettingKind_Bool, "" },
+    [Setting_HiddenFiles]   = { "Files", "Show hidden files", "Ctrl+H in a browser", SettingKind_Bool, "hidden_files" },
+    [Setting_FolderSizes]   = { "Files", "Folder sizes", "local SSDs, measured in the background", SettingKind_Bool, "folder_sizes" },
+    [Setting_StartWithWindows] = { "General", "Start with Windows", "your tabs come back at sign-in, moss in the tray", SettingKind_Bool, "" },
+    [Setting_ExplorerMenu]  = { "General", "\"Open in moss\" in Explorer", "on folders and their background", SettingKind_Bool, "" },
+    [Setting_Notifications] = { "General", "Notifications", "when a tab off screen wants you", SettingKind_Bool, "notifications" },
+    [Setting_KeepActive]    = { "General", "Keep me active", "while moss is in front, Slack and the like don't show you away", SettingKind_Bool, "keep_active" },
+    [Setting_UpdateCheck]   = { "General", "Tell me about new versions", "asks GitHub once a day; a note by the window buttons", SettingKind_Bool, "update_check" },
+    [Setting_OpenFolder]    = { "General", "Open the settings folder", "settings.txt and the shell setup", SettingKind_Action, "" },
+    [Setting_Reset]         = { "General", "Reset to moss's defaults", "the old settings kept as settings-old.txt", SettingKind_Action, "" },
 };
-enum { PaletteMode_Commands, PaletteMode_Settings, PaletteMode_GoTo, PaletteMode_Account, PaletteMode_Model };
+enum { PaletteMode_Commands, PaletteMode_Settings, PaletteMode_GoTo, PaletteMode_Account, PaletteMode_Model, PaletteMode_Shell };
 
 // The models the account line's picker offers (Claude Code's /model names); a name typed that isn't one is offered too.
 static const char *const g_Models[][2] = {
@@ -468,6 +481,12 @@ struct App {
     u8 agent_buf[256];
     String agents;            // the server's agent names (settings.txt `agents`), in agents_buf
     u8 agents_buf[256];
+    String shells;            // settings.txt `shells`, the user's own ("Name = command line | ..."), in shells_buf
+    u8 shells_buf[1024];
+    AppShell found_shells[8]; // the other shells on this machine (AppInit.found_shells)
+    String icon_path;         // the icon as a picture (the welcome page's; AppInit.icon_path)
+    b32 missing_unix_tools, missing_claude, missing_vs;   // what the machine lacks (AppInit's): the welcome page, the settings
+    s32 found_shell_count;
     String side_hide;         // folders whose sessions the sidebar leaves out (settings.txt `sidebar_hide`), in side_hide_buf
     u8 side_hide_buf[1024];
     String term_font;         // the terminal font family, in term_font_buf
@@ -523,6 +542,7 @@ struct App {
     b32 copy_on_select_off;
     b32 dim_unfocused_off;    // settings.txt `dim_unfocused = off`
     b32 keep_active_off;      // settings.txt `keep_active = off`
+    b32 update_check_off;     // settings.txt `update_check = off` (read by the platform at start)
     b32 broadcast;            // keys typed go to every terminal shown in the window
     b32 explorer_menu;        // Explorer has "Open in moss"
     b32 start_with_windows;   // the server starts at sign-in
@@ -564,10 +584,25 @@ struct App {
     struct { u32 term; u64 at_us; } enters[8];   // Enter for a prompt typed a moment ago (claude would take it as part of a paste)
     b32 chat_off;             // settings.txt `claude_chat = off`: claude tabs show their terminal (Ctrl+Shift+R flips one)
     b32 read_aloud;           // settings.txt `read_aloud = on`: a finished reply of a claude tab in chat mode is read out
-    // --- voice mode: the dictation key is held (voice_held), its text goes to the chat prompt of voice_term (voice_chat)
-    //     or the composer open on it; an error shows a few seconds ---
-    b32 voice_held, voice_chat;
+    // --- voice mode: the dictation key is held (voice_held), its text goes to the chat prompt of voice_term; an error
+    //     shows a few seconds ---
+    b32 voice_held;
     u32 voice_term;
+    // a claude tab's dictation is Claude Code's own (its voice mode, Space held): moss holds Space for it, then takes the
+    // text claude writes into its prompt box into the chat prompt
+    u8 voice_claude;          // 0 none, 1 the key held (Space going to claude), 2 let go: waiting for claude's text,
+                              // 3 the key still held but claude stopped listening (a long pause): its text, then on again
+    u64 voice_heard_us;       // when claude last said it's listening
+    s32 voice_stray;          // Spaces sent after claude stopped listening (typed into its box: taken out with its text)
+    s32 voice_chunks;         // recordings taken in while the key was held
+    b32 voice_live;           // claude's text is in the chat prompt as it's heard: at voice_live_at, voice_live_len bytes
+    b32 voice_live_space;     // with a space before it (a word before the caret)
+    s32 voice_live_at, voice_live_len;
+    u64 voice_space_us;       // the next Space
+    s32 voice_spaces;         // Spaces sent (typed into claude's box when its voice mode is off: taken out again)
+    b32 voice_listened;       // claude said it's listening
+    u64 voice_until_us;       // stop waiting for its text
+    u64 voice_text_hash, voice_text_us;   // its prompt box's text, and since when it's been that
     u8 voice_error_buf[160];
     String voice_error;
     u64 voice_error_until_us;
@@ -591,6 +626,7 @@ struct App {
     b32 compose_open;
     u32 compose_term;
     b32 palette_open;
+    b32 palette_all;          // the palette with nothing typed lists every command, not just g_PaletteList ("Show every command")
     u8 palette_mode;          // PaletteMode_*
     TextEdit palette_edit;
     s32 palette_sel;
@@ -629,11 +665,13 @@ struct App {
     s32 web_pick;             // the one picked with the arrows (1-based; 0: the typed text)
     b32 web_sugg_hover;       // the mouse was over them (a press there doesn't end the edit)
     s32 setting_editing;      // the Setting_* + 1 whose text is being edited in its row
+    s32 settings_cat;         // the settings' tab shown (its group's place among g_Settings' groups)
     TextEdit setting_edit;
     u64 confirm_tab;          // PaneTab id waiting for "close anyway"
     u32 paste_wait;           // the terminal a paste goes to, once the clipboard's text is in (AppOutput.read_clipboard)
     u32 paste_confirm;        // the terminal a paste of several lines waits to be confirmed for (paste_arena holds it)
-    b32 reset_confirm;        // "Reset to moss's defaults" waits to be confirmed
+    s32 reset_confirm;        // a reset waits to be confirmed: 1 every setting ("Reset to moss's defaults"), 2 + a settings
+                              // tab's place: that tab's
     Arena paste_arena;
     String paste_text;
     b32 paste_warning_off;
@@ -1055,6 +1093,7 @@ static void ApplySettings(App *app, const AppInit *init)
     app->opacity = init->opacity > 0 ? Clamp(init->opacity, 0.2f, 1.0f) : 1.0f;
     app->agent_command = CopyInto(app->agent_buf, sizeof(app->agent_buf), init->agent_command);
     app->agents = CopyInto(app->agents_buf, sizeof(app->agents_buf), init->agents);
+    app->shells = CopyInto(app->shells_buf, sizeof(app->shells_buf), init->shells);
     app->side_hide = CopyInto(app->side_hide_buf, sizeof(app->side_hide_buf), init->sidebar_hide);
     app->term_font = CopyInto(app->term_font_buf, sizeof(app->term_font_buf), init->term_font);
     app->hide_hidden = init->hide_hidden;
@@ -1073,6 +1112,7 @@ static void ApplySettings(App *app, const AppInit *init)
     app->reader_pt = init->reader_pt > 0 ? Clamp(init->reader_pt, 8, 28) : 10;
     app->reader_theme = init->reader_theme;
     app->keep_active_off = init->keep_active_off;
+    app->update_check_off = init->update_check_off;
     app->paste_warning_off = init->paste_warning_off;
     app->win32_input_off = init->win32_input_off;
     // --- key bindings: the defaults, then settings.txt's `key.<command> = <keys>` lines ("ctrl+shift+d", "none") ---
@@ -1140,6 +1180,15 @@ App *App_Create(const AppInit *init)
     app->accounts[0].theme = -1;
     // --- the go-to box's: the environment, the known folders, recents and bookmarks (paths.txt) ---
     app->environment = Str_PushCopy(&app->arena, init->environment);
+    app->icon_path = Str_PushCopy(&app->arena, init->icon_path);
+    app->missing_unix_tools = init->missing_unix_tools;
+    app->missing_claude = init->missing_claude;
+    app->missing_vs = init->missing_vs;
+    app->found_shell_count = Min(init->found_shell_count, (s32)ArrayCount(app->found_shells));
+    for (s32 i = 0; i < app->found_shell_count; i++) {
+        app->found_shells[i].name = Str_PushCopy(&app->arena, init->found_shells[i].name);
+        app->found_shells[i].command = Str_PushCopy(&app->arena, init->found_shells[i].command);
+    }
     app->place_count = Min(init->place_count, (s32)ArrayCount(app->places));
     for (s32 i = 0; i < app->place_count; i++) {
         app->places[i].name = Str_PushCopy(&app->arena, init->places[i].name);
@@ -1414,7 +1463,7 @@ static s32 ClaudePromptBox(const TermGrid *g)
     }
     // its lower rule: the lowest rule within the 12 rows written last, with no question or menu under it (another rule,
     // a numbered choice "❯ 1."); under it only the mode line and notices (a usage warning, a hint). Then the upper rule
-    // within 8 rows above, the prompt line under that
+    // within 40 rows above (a long prompt, a long dictation), the prompt line under that
     s32 low = -1, top = -1;
     for (s32 y = last; y >= 0 && y > last - 12 && low < 0; y--) if (GridRowIsRule(g, y)) low = y;
     for (s32 y = low + 1; low >= 0 && y <= last; y++) {
@@ -1424,7 +1473,7 @@ static s32 ClaudePromptBox(const TermGrid *g)
         u32 c0 = g->cells[(s64)y * g->cols + x].codepoint, c2 = x + 2 < g->cols ? g->cells[(s64)y * g->cols + x + 2].codepoint : 0;
         if (c0 == 0x276F && c2 >= '0' && c2 <= '9') return -1;   // ❯ 1. a choice
     }
-    for (s32 y = low - 1; low > 0 && y >= 0 && y >= low - 8 && top < 0; y--) if (GridRowIsRule(g, y)) top = y;
+    for (s32 y = low - 1; low > 0 && y >= 0 && y >= low - 40 && top < 0; y--) if (GridRowIsRule(g, y)) top = y;
     if (top < 0 || top + 1 >= low) return -1;
     u32 p = g->cells[(s64)(top + 1) * g->cols].codepoint, sp = g->cells[(s64)(top + 1) * g->cols + 1].codepoint;
     return (p == 0x276F || p == '>') && (sp == ' ' || sp == 0 || sp == 0xA0) ? top : -1;   // ❯, then a space (claude's is a no-break one)
@@ -1543,6 +1592,7 @@ static s32 ClaudeDialog(const TermGrid *g, Arena *a, ChatDialog *d)
 static b32 ChatShows(App *app, const AppFrameInput *in, const PaneTab *t)
 {
     if (!ChatWanted(app, t)) return 0;
+    if (app->voice_claude && app->voice_term == t->term_id) return 1;   // dictating: never the terminal meanwhile
     const TermGrid *g = FindGrid(in, t->term_id);
     return ClaudePromptBox(g) >= 0 || ClaudeDialog(g, NULL, NULL) > 0;
 }
@@ -2016,7 +2066,7 @@ static void CloseBrowser(App *app, Frame *f, PaneTab *t)
     if (!b || !b->cd_pending) return;
     b->cd_pending = 0;
     const TermTab *st = FindServerTab(app, t->term_id);
-    if (!st || TabBusy(st) || (st->flags & TermTab_Exited) || !b->path.count || Str_EqualNoCase(BrowsePath(st->cwd), b->path)) return;
+    if (!st || TabBusy(st) || (st->flags & (TermTab_Exited | TermTab_OtherShell)) || !b->path.count || Str_EqualNoCase(BrowsePath(st->cwd), b->path)) return;
     // a folder below the shell's goes as a short relative cd
     String cwd = BrowsePath(st->cwd), to = b->path;
     b32 below = cwd.count && to.count > cwd.count + 1 && to.data[cwd.count] == '\\' && Str_EqualNoCase((String){ to.data, cwd.count }, cwd);
@@ -2464,20 +2514,13 @@ static void SplitFocused(App *app, Frame *f, b32 vertical)
     RequestTab(app, f, n, TermNew_Shell, FocusedCwd(app));
 }
 
-// Dictated text at the caret: a space first when a word comes before it.
-static void VoiceInsert(TextArea *ta, String text)
-{
-    u8 before = ta->cursor > 0 ? ta->buffer[ta->cursor - 1] : ' ';
-    if (before != ' ' && before != '\n') TextArea_Insert(ta, S(" "));
-    TextArea_Insert(ta, text);
-}
-
 // What a prompt's keys line says while it's the one dictating (empty when it isn't, or nothing to say).
-static String VoiceHint(App *app, const AppFrameInput *in, u32 term, b32 chat, u64 now)
+static String VoiceHint(App *app, u32 term, u64 now)
 {
-    if (app->voice_term != term || app->voice_chat != chat) return (String){0};
-    if (in->voice_state == VoiceState_Listening) return S("Listening...  let go of the key to insert");
-    if (in->voice_state == VoiceState_Finishing) return S("Writing it down...");
+    if (app->voice_term != term) return (String){0};
+    if (app->voice_claude == 1) return app->voice_listened ? S("Listening (Claude Code)...  let go of the key to finish") : S("Starting Claude Code's voice...");
+    if (app->voice_claude == 2) return S("Writing it down...");
+    if (app->voice_claude == 3) return S("Writing it down...  keep holding the key to go on");
     if (now < app->voice_error_until_us) return app->voice_error;
     return (String){0};
 }
@@ -2504,6 +2547,16 @@ static void RunCommand(App *app, Frame *f, u32 cmd)
         if (want.count && !account) Logf("app", "the folder is for the %.*s account, which isn't set up: claude starts as the default one (and is held)", STR_ARG(want));
         RequestClaudeTab(app, f, app->accounts[account].dir);
     } break;
+    case Cmd_Welcome:
+        if (t && t->term_id && !t->web) { t->welcome = 1; t->browsing = 0; t->viewing = 0; }
+        break;
+    case Cmd_NewShellTab:
+        app->palette_open = 1;
+        app->palette_mode = PaletteMode_Shell;
+        memset(&app->palette_edit, 0, sizeof(app->palette_edit));
+        app->palette_sel = 0;
+        app->palette_top = 0;
+        break;
     case Cmd_NewClaudeAs: case Cmd_AddAccount:
         app->palette_open = 1;
         app->palette_mode = PaletteMode_Account;
@@ -2599,10 +2652,6 @@ static void RunCommand(App *app, Frame *f, u32 cmd)
             }
         }
         break;
-    case Cmd_NextTheme:
-        app->term_theme = (app->term_theme + 1) % TermTheme_Count;
-        SetSetting(f->out, S("theme"), Str_FromCStr(g_TermThemes[app->term_theme].name));
-        break;
     case Cmd_Palette: case Cmd_Settings: {
         // again in the same mode closes it
         u8 mode = cmd == Cmd_Settings ? PaletteMode_Settings : PaletteMode_Commands;
@@ -2611,6 +2660,7 @@ static void RunCommand(App *app, Frame *f, u32 cmd)
         memset(&app->palette_edit, 0, sizeof(app->palette_edit));
         app->palette_sel = 0;
         app->palette_top = 0;
+        app->palette_all = 0;
         app->setting_editing = 0;
     } break;
     case Cmd_Reader: {
@@ -2623,15 +2673,22 @@ static void RunCommand(App *app, Frame *f, u32 cmd)
         if (cv) cv->scroll = 1e9f;
     } break;
     case Cmd_Voice:
-        // held: dictation into the chat prompt the tab shows, else the composer open over it (none: nothing starts)
-        if (app->voice_held || !t || !t->term_id) break;
-        if (ChatShows(app, f->in, t)) app->voice_chat = 1;
-        else if (app->compose_open && app->compose_term == t->term_id) app->voice_chat = 0;
-        else break;
-        app->voice_held = 1;
-        app->voice_term = t->term_id;
-        f->out->voice_start = 1;
-        f->out->speak_stop = 1;
+        // held: dictation into the chat prompt the tab shows, by Claude Code's voice mode (Space held in its empty prompt
+        // box); not while the last one is still being written down (its text goes where it was started)
+        if (app->voice_held || app->voice_claude || !t || !t->term_id) break;
+        if (ChatShows(app, f->in, t)) {
+            app->voice_claude = 1;
+            app->voice_space_us = f->in->now_us;
+            app->voice_spaces = 0;
+            app->voice_listened = 0;
+            app->voice_stray = 0;
+            app->voice_chunks = 0;
+            app->voice_live = 0;
+            app->voice_held = 1;
+            app->voice_term = t->term_id;
+            f->out->speak_stop = 1;
+            Logf("app", "voice: claude's, tab %u", t->term_id);
+        }
         break;
     case Cmd_Compose:
         // the composer over the focused terminal (again: away, the draft kept); a conversation has its own box
@@ -2757,6 +2814,7 @@ static String HotkeyName(Arena *a, u8 key, u8 mods)
     if (key >= Key_A && key < Key_A + 26) k[0] = (char)('A' + key - Key_A);
     else if (key >= Key_0 && key < Key_0 + 10) k[0] = (char)('0' + key - Key_0);
     else if (key >= Key_F1 && key < Key_F1 + 24) snprintf(k, sizeof(k), "F%d", key - Key_F1 + 1);
+    else if (key == Key_RAlt) { snprintf(k, sizeof(k), "Right Alt"); mods &= (u8)~Mod_Alt; }   // the key is its own Alt
     else {
         const char *n = "?";
         for (s32 i = (s32)ArrayCount(g_KeyNames) - 1; i >= 0; i--) if (g_KeyNames[i].key == key) n = g_KeyNames[i].name;
@@ -3046,7 +3104,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         app->first_requested = 1;
         PaneNode *leaf = panes->root;
         while (leaf->first_child) leaf = leaf->first_child;
-        RequestTab(app, &f, leaf, TermNew_Shell, (String){0});
+        PaneTab *wt = RequestTab(app, &f, leaf, TermNew_Shell, (String){0});
+        wt->welcome = !app->headless;   // nothing to restore: the welcome page over it (headless runs: the shell's frames)
     }
     // the last tab exited at the server: the window goes with it
     if (in->connected && app->had_tabs && app->tabs_seen && !Panes_TabCount(panes)) out->window_command = AppWindow_Close;
@@ -3240,12 +3299,129 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         consumed[i] = ui->consumed[i] = 1;
         if (!events[i].up || !app->voice_held) continue;
         app->voice_held = 0;
-        out->voice_stop = 1;
+        if (app->voice_claude == 1) { app->voice_claude = 2; app->voice_until_us = now + 10000000; app->voice_text_us = now; }
     }
-    if (app->voice_held && !in->focused) { app->voice_held = 0; out->voice_stop = 1; }
-    if (in->voice_message.count) {
-        app->voice_error = CopyInto(app->voice_error_buf, sizeof(app->voice_error_buf), in->voice_message);
-        app->voice_error_until_us = now + 5000000;
+    if (app->voice_held && !in->focused) {
+        app->voice_held = 0;
+        if (app->voice_claude == 1) { app->voice_claude = 2; app->voice_until_us = now + 10000000; app->voice_text_us = now; }
+    }
+    if (app->voice_claude) {
+        // --- Claude Code's voice mode in a claude tab: Space held (a press every 33 ms, as a held key repeats) while the
+        //     key is; then its prompt box's text, once claude stops listening and it's been still 0.4 s, goes into the
+        //     chat prompt and out of claude's box (Backspaces). "listening" never on its mode line: its voice mode is off,
+        //     the Spaces it typed come out again ---
+        const TermGrid *g = FindGrid(in, app->voice_term);
+        b32 win32 = g && (g->flags & TermGrid_Win32Input) && !app->win32_input_off;
+        b32 listening = 0;
+        // "listening" is on its mode line under the box, or over the box (the fullscreen renderer, `"tui": "fullscreen"`)
+        s32 box = ClaudePromptBox(g);
+        for (s32 y = Max(0, box - 4); g && y < g->rows && y <= Max(0, box) + 14 && !listening; y++) {
+            String row = GridRowText(fa, g, y);
+            for (s64 k = 0; k + 9 <= row.count && !listening; k++) listening = Str_EqualNoCase((String){ row.data + k, 9 }, S("listening"));
+        }
+        app->voice_listened |= listening;
+        if (listening) app->voice_heard_us = now;
+        // the text in claude's box: its rows between the rules, the "❯" and the no-break space off the first
+        TextBuilder pt = { fa, NULL, 0, 0 };
+        for (s32 y = box + 1; g && box >= 0 && y < g->rows && !GridRowIsRule(g, y); y++) {
+            String row = GridRowText(fa, g, y);
+            // the prompt's mark: "❯", or ">" (claude draws either)
+            if (y == box + 1 && row.count >= 3 && row.data[0] == 0xE2 && row.data[1] == 0x9D && row.data[2] == 0xAF) { row.data += 3; row.count -= 3; }
+            else if (y == box + 1 && row.count >= 1 && row.data[0] == '>') { row.data += 1; row.count -= 1; }
+            while (row.count && (row.data[0] == ' ' || (row.count >= 2 && row.data[0] == 0xC2 && row.data[1] == 0xA0))) { s64 n = row.data[0] == ' ' ? 1 : 2; row.data += n; row.count -= n; }
+            while (row.count >= 2 && row.data[row.count - 2] == 0xC2 && row.data[row.count - 1] == 0xA0) row.count -= 2;   // a no-break space at its end
+            if (row.count) TB_Format(&pt, "%s%.*s", pt.count ? " " : "", STR_ARG(row));
+        }
+        String prompt_text = TB_String(&pt);
+        u64 text_hash = Hash_Bytes(prompt_text.data, (u64)prompt_text.count, 0);
+        if (text_hash != app->voice_text_hash) { app->voice_text_hash = text_hash; app->voice_text_us = now; }
+        String backspace = win32 ? S("\x1b[8;14;8;1;0;1_\x1b[8;14;8;0;0;1_") : S("\x7f");
+        // --- what claude has heard so far shows in the chat prompt as it comes, in place of what showed before (the whole
+        //     dictation one undo step); the recording's end only stops it changing ---
+        Chat *lc = g && prompt_text.count ? ChatFor(app, app->voice_term) : NULL;
+        if (lc) {
+            TextArea *ta = &lc->draft;
+            if (!app->voice_live) {
+                TextArea_Insert(ta, (String){0});   // the undo step: the prompt as it was
+                u8 before = ta->cursor > 0 ? ta->buffer[ta->cursor - 1] : ' ';
+                app->voice_live = 1;
+                app->voice_live_space = before != ' ' && before != '\n';
+                app->voice_live_at = ta->cursor;
+                app->voice_live_len = 0;
+            }
+            s32 from = Min(app->voice_live_at, ta->count), to = Min(from + app->voice_live_len, ta->count);
+            String want = app->voice_live_space ? Str_PushFormat(fa, " %.*s", STR_ARG(prompt_text)) : prompt_text;
+            if (to - from != want.count || memcmp(ta->buffer + from, want.data, (size_t)want.count)) {
+                TextArea_Replace(ta, from, to, want);
+                app->voice_live_len = ta->cursor - from;
+            }
+        }
+        if (!g) app->voice_claude = 0;
+        else if (app->voice_claude == 1 && app->voice_listened && !listening && now >= app->voice_heard_us + 600000) {
+            // the key's still held but claude stopped listening (a long pause, its longest recording): its text comes in,
+            // then it listens again (no more Spaces meanwhile: they'd be typed into its box)
+            app->voice_claude = 3;
+            app->voice_until_us = now + 10000000;
+            app->voice_text_us = now;
+            Logf("app", "voice: claude stopped listening while the key was held");
+        } else if (app->voice_claude == 1 && now >= app->voice_space_us) {
+            TermSend(&f, app->voice_term, win32 ? S("\x1b[32;57;32;1;0;1_\x1b[32;57;32;0;0;1_") : S(" "));
+            app->voice_spaces++;
+            app->voice_stray += app->voice_listened && !listening;   // typed, not taken: claude isn't listening
+            app->voice_space_us = now + 33000;
+        } else if (app->voice_claude == 3) {
+            // --- what it heard before the pause into the chat prompt, then on listening while the key's held ---
+            b32 still = !listening && now >= app->voice_text_us + 400000;
+            if ((still && prompt_text.count) || (!prompt_text.count && now + 5000000 >= app->voice_until_us) || now >= app->voice_until_us) {
+                s64 chars = 0;
+                for (s64 k = 0; k < prompt_text.count; k++) chars += (prompt_text.data[k] & 0xC0) != 0x80;
+                app->voice_live = 0;   // in the chat prompt already: the next recording goes after it
+                TextBuilder bs = { fa, NULL, 0, 0 };
+                for (s64 k = 0; k < chars + app->voice_stray + 4 && k < 4000; k++) TB_Append(&bs, backspace);
+                TermSend(&f, app->voice_term, TB_String(&bs));
+                Logf("app", "voice: claude wrote %lld bytes (the key still held)", (long long)prompt_text.count);
+                app->voice_chunks++;
+                app->voice_stray = 0;
+                app->voice_listened = 0;
+                app->voice_spaces = 0;
+                app->voice_space_us = now + 300000;   // its box empty again first
+                app->voice_claude = app->voice_held ? 1 : 0;
+            }
+        } else if (app->voice_claude == 2 && !app->voice_listened && app->voice_chunks) {
+            app->voice_claude = 0;   // let go while it was starting again: what it heard is in already
+        } else if (app->voice_claude == 2) {
+            b32 still = !listening && now >= app->voice_text_us + 400000;
+            if (!app->voice_listened) {
+                // its voice mode is off: the Spaces went in as typed
+                TextBuilder bs = { fa, NULL, 0, 0 };
+                for (s32 k = 0; k < Min(app->voice_spaces, 400); k++) TB_Append(&bs, backspace);
+                TermSend(&f, app->voice_term, TB_String(&bs));
+                // (a short press ends before claude starts: about 1 s of Spaces)
+                app->voice_error = CopyInto(app->voice_error_buf, sizeof(app->voice_error_buf), app->voice_spaces < 30 ?
+                    S("Hold the key a little longer: Claude Code's voice starts after a moment") :
+                    S("Claude Code's voice is off: send /voice in this tab, then hold Right Alt"));
+                app->voice_error_until_us = now + 12000000;
+                app->voice_claude = 0;
+                Logf("app", "voice: claude's voice mode is off");
+            } else if ((still && prompt_text.count) || (!listening && !prompt_text.count && now + 5000000 >= app->voice_until_us) ||
+                       now >= app->voice_until_us) {   // its text, nothing 5 s after the key came up, or 10 s
+                if (prompt_text.count && app->voice_live) {
+                    // in the chat prompt already: out of claude's box
+                    TextBuilder bs = { fa, NULL, 0, 0 };
+                    s64 chars = 0;
+                    for (s64 k = 0; k < prompt_text.count; k++) chars += (prompt_text.data[k] & 0xC0) != 0x80;
+                    for (s64 k = 0; k < chars + app->voice_stray + 4 && k < 4000; k++) TB_Append(&bs, backspace);
+                    TermSend(&f, app->voice_term, TB_String(&bs));
+                } else {
+                    app->voice_error = CopyInto(app->voice_error_buf, sizeof(app->voice_error_buf), S("Heard nothing"));
+                    app->voice_error_until_us = now + 6000000;
+                }
+                Logf("app", "voice: claude wrote %lld bytes", (long long)prompt_text.count);
+                app->voice_claude = 0;
+            }
+        }
+        if (!app->voice_claude) app->voice_live = 0;
+        if (app->voice_claude && (!out->wake_at_us || now + 33000 < out->wake_at_us)) out->wake_at_us = now + 33000;
     }
     if (app->palette_open || app->confirm_tab || app->paste_confirm || app->reset_confirm || app->tab_menu) {
         for (s64 i = 0; i < event_count; i++) consumed[i] = 1;   // the popup takes the keyboard
@@ -3514,12 +3690,6 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             b32 quote = memchr(in->pasted_image.data, ' ', (size_t)in->pasted_image.count) != NULL;
             TextArea_Insert(&cv->draft, Str_PushFormat(fa, quote ? "\"%.*s\" " : "%.*s ", STR_ARG(in->pasted_image)));
         }
-        // --- dictation (voice mode): at the caret of the prompt it was started on ---
-        if (in->voice_text.count) {
-            Chat *vc = app->voice_chat ? ChatFor(app, app->voice_term) : NULL;
-            if (vc) VoiceInsert(&vc->draft, in->voice_text);
-            else if (!app->voice_chat && app->compose_open && app->compose_term == app->voice_term) VoiceInsert(&app->compose, in->voice_text);
-        }
         if (cv && !modal && !(app->find_open && app->find_focus) && !app->side_focus) {
             const TermTab *st = FindServerTab(app, ct->term_id);
             const TermGrid *g = FindGrid(in, ct->term_id);
@@ -3763,6 +3933,16 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
     // --- keys for the focused pane ---
     PaneTab *focus = panes->selected;
     const TermGrid *focus_grid = focus ? FindGrid(in, focus->term_id) : NULL;
+    if (focus && focus->welcome && !modal) {
+        // the welcome page: a key the commands left puts it away and goes on to the shell (Esc only puts it away)
+        for (s64 i = 0; i < event_count; i++) {
+            const UiKeyEvent *e = &events[i];
+            if (consumed[i] || !e->down || (!e->key && !e->text.count)) continue;
+            focus->welcome = 0;
+            if (e->key == Key_Escape) consumed[i] = ui->consumed[i] = 1;
+            break;
+        }
+    }
     if (focus && focus->web) {
         // --- a web page: the page has the keyboard (the platform's); what reaches the window here is Ctrl+L / F6 (the
         //     address), F5 (reload), Alt+Left / Right stay pane focus. Nothing goes to the shell under it ---
@@ -4749,7 +4929,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             Rect row = strip;
             row.y0 += pad_t;   // tabs and buttons the strip's full height (below the window's resize border)
             CutLeft(&row, R(0.5));
-            if (n == top_right) CutRight(&row, (in->fullscreen ? 0 : R(3.4) * 3) + (app->keep_active_off ? 0 : R(2.4)));
+            if (n == top_right) CutRight(&row, (in->fullscreen ? 0 : R(3.4) * 3) + (app->keep_active_off ? 0 : R(2.4)) +
+                                         (in->update_version.count && !app->update_check_off ? Font_Measure(small, Str_PushFormat(fa, "Update to %.*s", STR_ARG(in->update_version))) + R(2.6) : 0));
             s32 button_w = RectH(row) - line_w;
             // --- right: the zoom's way back and the files / shell button ---
             if (t) {
@@ -4983,7 +5164,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                                      Str_PushFormat(fa, "new tab %d", pane_index));
             if (ns.clicked) {
                 if (t) Panes_Select(panes, t);
-                RequestTab(app, &f, n, TermNew_Shell, FocusedCwd(app));
+                if (ns.button == Mouse_Right) RunCommand(app, &f, Cmd_NewShellTab);   // another shell: the shells palette
+                else RequestTab(app, &f, n, TermNew_Shell, FocusedCwd(app));
             }
             if (at_top && caption_rect_count < App_MaxCaptionClientRects) caption_rects[caption_rect_count++] = R4(strip.x0, strip.y0, nb.x1, strip.y1);
         }
@@ -5094,7 +5276,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         s32 box_row = ClaudePromptBox(box_grid);
         ChatDialog dialog = {0};   // claude asks something (its prompt box gone): shown as a card if it can be read
         if (box_grid && box_row < 0) ClaudeDialog(box_grid, fa, &dialog);
-        b32 chat_shown = box_row >= 0 || dialog.option_count > 0 || dialog.row_count > 0;
+        b32 chat_shown = box_row >= 0 || dialog.option_count > 0 || dialog.row_count > 0 ||
+                         (box_grid && app->voice_claude && app->voice_term == t->term_id);   // dictating: never the terminal
         Chat *cv = t ? ChatFor(app, t->term_id) : NULL;
         b32 previewing = t && t == pv_tab;
         b32 doc_preview = previewing && pv_kind == 3;   // markdown: the conversation's view of a document
@@ -5238,6 +5421,124 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             }
             web_shown = 1;
             Named(app, Str_PushFormat(fa, "web page %d", pane_index), body);
+        } else if (t && t->welcome && !t->browsing && !t->viewing && !previewing) {
+            // --- the welcome page (a first start with nothing to restore, or "Welcome page"): the icon, what moss is, the
+            //     keys to start with, recent folders and Claude sessions (a click goes there). A key, or a click anywhere
+            //     else on it, goes on to the shell under it ---
+            Rect body = content;
+            Draw_Rect(dl, body, c->bg, 0);
+            UiSignal page_s = Ui_Hit(ui, Ui_IdN(Ui_Id("Welcome"), n->id), body);
+            Named(app, S("welcome"), body);
+            Font *head = &in->fonts[Font_ReadHead], *mono = &in->fonts[Font_Mono];
+            static const u8 start_cmds[] = { Cmd_NewAgentTab, Cmd_ToggleBrowser, Cmd_Sessions, Cmd_GoTo, Cmd_Palette, Cmd_Settings };
+            static const char *const start_words[] = { "Claude Code in this folder", "this folder's files, and back", "your Claude Code sessions",
+                                                       "go to a folder", "every command", "settings" };
+            s32 folders = Min(app->recent_count, 4), sessions = (s32)Min(in->session_count, (s64)4);
+            s32 missing = (app->missing_unix_tools ? 1 : 0) + (app->missing_claude ? 1 : 0);
+            s32 row_h = R(2.2), icon_px = R(6), col_w = Min(R(34), RectW(body) - R(4)), group_gap = R(1.6), label_h = R(1.8);
+            s32 total = icon_px + R(1.2) + (s32)head->line_h + R(0.3) + (s32)small->line_h + R(2.2) + (s32)ArrayCount(start_cmds) * row_h +
+                        (folders ? group_gap + label_h + folders * row_h : 0) + (sessions ? group_gap + label_h + sessions * row_h : 0) +
+                        (missing ? group_gap + label_h + missing * row_h : 0) +
+                        R(2.2) + (s32)small->line_h;
+            s32 x = body.x0 + (RectW(body) - col_w) / 2, y = body.y0 + Max(R(2), (RectH(body) - total) / 2);
+            // the icon (its paper block), decoded once
+            if (app->icon_path.count && out->image_want_count < (s32)ArrayCount(out->image_wants)) out->image_wants[out->image_want_count++] = app->icon_path;
+            const AppImage *icon_img = NULL;
+            for (s32 k = 0; k < in->image_count && !icon_img; k++) if (Str_EqualNoCase(in->images[k].path, app->icon_path)) icon_img = &in->images[k];
+            if (icon_img && !icon_img->failed) Draw_Image(dl, R4(x + (col_w - icon_px) / 2, y, x + (col_w + icon_px) / 2, y + icon_px), icon_img->texture, 0xFFFFFFFFu);
+            y += icon_px + R(1.2);
+            Draw_TextIn(dl, head, R4(x, y, x + col_w, y + (s32)head->line_h), c->text, S("moss"), 0.5f);
+            y += (s32)head->line_h + R(0.3);
+            Draw_TextIn(dl, small, R4(x, y, x + col_w, y + (s32)small->line_h), c->dim, S("a terminal and file explorer for Windows"), 0.5f);
+            y += (s32)small->line_h + R(2.2);
+            // the keys to start with: a click runs it
+            for (s32 k = 0; k < (s32)ArrayCount(start_cmds); k++) {
+                Rect r = R4(x, y, x + col_w, y + row_h);
+                y += row_h;
+                u32 cmd = start_cmds[k];
+                u64 rid = Ui_IdN(Ui_IdN(Ui_Id("WelcomeKey"), n->id), cmd);
+                UiSignal rs = Ui_Hit(ui, rid, r);
+                Draw_Rect(dl, r, HoverFill(app, rid, rs, c->hover), radius_small);
+                Rect in_r = RectShrink(r, R(0.7));
+                String keys = HotkeyName(fa, app->bind_key[cmd], app->bind_mods[cmd]);
+                Draw_TextIn(dl, small, CutRight(&in_r, R(10)), c->dim, keys, 1);
+                Draw_TextIn(dl, font, in_r, c->text, Str_FromCStr(start_words[k]), 0);
+                Named(app, Str_PushFormat(fa, "welcome %s", start_words[k]), r);
+                if (rs.clicked) { t->welcome = 0; RunCommand(app, &f, cmd); }
+            }
+            // recent folders: a click takes the shell there
+            for (s32 k = 0; k < folders; k++) {
+                if (k == 0) {
+                    y += group_gap;
+                    Draw_TextIn(dl, small, R4(x + R(0.7), y, x + col_w, y + label_h), c->dim, S("Recent folders"), 0);
+                    y += label_h;
+                }
+                String path = { app->recent[k], app->recent_len[k] };
+                String name = path;
+                for (s64 i = path.count; i > 0; i--) if (path.data[i - 1] == '\\' && i < path.count) { name = (String){ path.data + i, path.count - i }; break; }
+                Rect r = R4(x, y, x + col_w, y + row_h);
+                y += row_h;
+                u64 rid = Ui_IdN(Ui_IdN(Ui_Id("WelcomeFolder"), n->id), (u64)k);
+                UiSignal rs = Ui_Hit(ui, rid, r);
+                Draw_Rect(dl, r, HoverFill(app, rid, rs, c->hover), radius_small);
+                Rect in_r = RectShrink(r, R(0.7));
+                Rect name_r = CutLeft(&in_r, Min(Font_Measure(font, name), RectW(in_r) / 2));
+                Draw_TextIn(dl, font, name_r, c->text, name, 0);
+                CutLeft(&in_r, R(0.8));
+                Draw_TextIn(dl, small, in_r, c->dim, path, 0);
+                Named(app, Str_PushFormat(fa, "welcome folder %.*s", STR_ARG(name)), r);
+                if (rs.clicked) {
+                    t->welcome = 0;
+                    TermSend(&f, t->term_id, Str_PushFormat(fa, path.count && path.data[0] == '\\' ? "pushd \"%.*s\"\r" : "cd /d \"%.*s\"\r", STR_ARG(path)));
+                }
+            }
+            // recent Claude Code sessions: a click resumes one (or shows the tab running it)
+            for (s32 k = 0; k < sessions; k++) {
+                if (k == 0) {
+                    y += group_gap;
+                    Draw_TextIn(dl, small, R4(x + R(0.7), y, x + col_w, y + label_h), c->dim, S("Recent Claude Code sessions"), 0);
+                    y += label_h;
+                }
+                const TermSession *s = &in->sessions[k];
+                Rect r = R4(x, y, x + col_w, y + row_h);
+                y += row_h;
+                u64 rid = Ui_IdN(Ui_IdN(Ui_Id("WelcomeSession"), n->id), (u64)k);
+                UiSignal rs = Ui_Hit(ui, rid, r);
+                Draw_Rect(dl, r, HoverFill(app, rid, rs, c->hover), radius_small);
+                Rect in_r = RectShrink(r, R(0.7));
+                Draw_TextIn(dl, small, CutRight(&in_r, Min(Font_Measure(small, s->project) + R(0.4), RectW(in_r) / 3)), c->dim, s->project, 1);
+                Draw_TextIn(dl, font, in_r, c->text, s->title.count ? s->title : S("(no prompt yet)"), 0);
+                Named(app, Str_PushFormat(fa, "welcome session %.*s", STR_ARG(s->project)), r);
+                if (rs.clicked) { t->welcome = 0; OpenSession(app, &f, s); }
+            }
+            // what this machine is missing: a click copies the line that gets it
+            for (s32 k = 0, shown = 0; k < 2; k++) {
+                if (!(k == 0 ? app->missing_unix_tools : app->missing_claude)) continue;
+                if (!shown++) {
+                    y += group_gap;
+                    Draw_TextIn(dl, small, R4(x + R(0.7), y, x + col_w, y + label_h), c->dim, S("Not on this machine yet"), 0);
+                    y += label_h;
+                }
+                String what = k == 0 ? S("ls, grep, cat and other unix commands") : S("Claude Code");
+                String how = k == 0 ? S("winget install Git.Git") : S("irm https://claude.ai/install.ps1 | iex");
+                Rect r = R4(x, y, x + col_w, y + row_h);
+                y += row_h;
+                u64 rid = Ui_IdN(Ui_IdN(Ui_Id("WelcomeMissing"), n->id), (u64)k);
+                UiSignal rs = Ui_Hit(ui, rid, r);
+                Draw_Rect(dl, r, HoverFill(app, rid, rs, c->hover), radius_small);
+                Rect in_r = RectShrink(r, R(0.7));
+                Draw_Icon(dl, icons_small, CutRight(&in_r, R(1.6)), rs.hovered ? c->text : c->dim, Icon_Copy);
+                CutRight(&in_r, R(0.4));
+                Draw_TextIn(dl, mono, CutRight(&in_r, Min(Font_Measure(mono, how), RectW(in_r) - Font_Measure(font, what) - R(1))), c->dim, how, 1);
+                Draw_TextIn(dl, font, in_r, c->text, what, 0);
+                Ui_Tooltip(ui, rid, k == 0 ? S("Copy: install Git for Windows (in any shell); new tabs find its unix tools")
+                                           : S("Copy: install Claude Code (in PowerShell)"));
+                Named(app, Str_PushFormat(fa, "welcome missing %s", k == 0 ? "unix tools" : "claude"), r);
+                if (rs.clicked) { out->clipboard_set = 1; out->clipboard_text = how; }
+            }
+            y += R(2.2);
+            Draw_TextIn(dl, small, R4(x, y, x + col_w, y + (s32)small->line_h), c->faint, S("Type to start in the shell  \xC2\xB7  Esc"), 0.5f);
+            if (page_s.clicked) t->welcome = 0;
         } else if (t && t->viewing && t->viewer) {
             // --- the picture view: the picture fitted (never above its own size at this DPI) on a dark ground, a caption
             //     row: its name, which of the folder's, its size, the keys. The wheel steps too ---
@@ -5776,11 +6077,14 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                     CutRight(&foot, R(1.2));
                     Rect pr = CutRight(&foot, Min(Font_Measure(small, pct), RectW(foot)));
                     Draw_TextIn(dl, small, pr, tone, pct, 1);
-                    Named(app, S("chat context"), pr);
+                    Named(app, Str_PushFormat(fa, "chat context %.*s", STR_ARG(pct)), pr);   // tests/canary reads the number
                 }
-                String voice = VoiceHint(app, in, cv->term, 1, now);
-                Draw_TextIn(dl, small, foot, voice.count ? rc->accent : rc->faint, voice.count ? voice : S("Shift+Enter a new line  \xC2\xB7  Ctrl+Shift+R the terminal"), 0);
+                String voice = VoiceHint(app, cv->term, now);
+                String speak = app->bind_key[Cmd_Voice] ? Str_PushFormat(fa, "  \xC2\xB7  Hold %.*s to speak", STR_ARG(HotkeyName(fa, app->bind_key[Cmd_Voice], app->bind_mods[Cmd_Voice]))) : (String){0};
+                Draw_TextIn(dl, small, foot, voice.count ? rc->accent : rc->faint,
+                            voice.count ? voice : Str_PushFormat(fa, "Shift+Enter a new line%.*s  \xC2\xB7  Ctrl+Shift+R the terminal", STR_ARG(speak)), 0);
                 Named(app, S("chat prompt"), box);
+                if (voice.count) Named(app, Str_PushFormat(fa, "chat voice %.*s", STR_ARG(voice)), foot);
                 // --- while claude works: a spinner and its own status line (the row over its prompt box: what it's
                 //     doing, for how long; its spinner mark dropped), else "Working" ---
                 if (busy) {
@@ -6273,6 +6577,23 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                             at = end + 1;
                         }
                         continue;
+                    }
+                    // --- the summary a compact leaves (Claude Code's own words start it): a row; open, the summary ---
+                    TermHistoryEntry summary_e = {0};
+                    String summary_mark = S("This session is being continued from a previous conversation");
+                    if (he->kind == 1 && he->from_user && he->text.count >= summary_mark.count && !memcmp(he->text.data, summary_mark.data, (size_t)summary_mark.count)) {
+                        HistLine *sl = Array_Push(&cv->lists_arena, cv->lines);
+                        sl->kind = HistLine_Tool;
+                        sl->marker = S("Summary");
+                        sl->text = S("of the conversation before it was compacted");
+                        sl->key = Hash_Bytes(he->time.data, (u64)he->time.count, 0x5A11 + cv->base + (u64)i);
+                        sl->msg = (s32)i;
+                        sl->first = ChatOpenIndex(cv, sl->key) >= 0;
+                        if (!sl->first) continue;
+                        summary_e = *he;
+                        summary_e.from_user = 0;   // laid out as a reply, no bubble
+                        summary_e.kind = 7;        // no heading over it
+                        he = &summary_e;
                     }
                     HistLine *hl = Array_Push(&cv->lists_arena, cv->lines);
                     hl->kind = he->from_user ? HistLine_User : HistLine_Claude;
@@ -7337,8 +7658,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             Rect keys = CutBottom(&body, keys_h);
             Ui_TextArea(ui, Ui_IdN(Ui_Id("ComposeText"), n->id), &app->compose, body, font, focused_pane && !modal,
                         S("Write a prompt..."), c->text, c->dim, c->selection);
-            String voice = VoiceHint(app, in, t->term_id, 0, now);
-            Draw_TextIn(dl, small, keys, voice.count ? c->accent : c->dim, voice.count ? voice : S("Ctrl+Enter sends  \xC2\xB7  Enter a new line  \xC2\xB7  Ctrl+V text or a picture  \xC2\xB7  drop files  \xC2\xB7  Esc away"), 0);
+            Draw_TextIn(dl, small, keys, c->dim, S("Ctrl+Enter sends  \xC2\xB7  Enter a new line  \xC2\xB7  Ctrl+V text or a picture  \xC2\xB7  drop files  \xC2\xB7  Esc away"), 0);
             Named(app, S("composer"), box);
         }
         // --- the panes not in focus a shade darker (settings `dim_unfocused = off`: not), when more than one shows ---
@@ -7493,6 +7813,23 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             Named(app, S("keep active"), lr);
             if (ls.clicked) RunCommand(app, &f, Cmd_Settings);
             if (caption_rect_count < App_MaxCaptionClientRects) caption_rects[caption_rect_count++] = lr;
+        }
+        if (in->update_version.count && !app->update_check_off) {
+            // --- a newer moss: a quiet note left of the light (or the buttons); a click shows what's new, a right-click
+            //     says not this version ---
+            String label = Str_PushFormat(fa, "Update to %.*s", STR_ARG(in->update_version));
+            s32 right = rmin.x0 - (app->keep_active_off ? 0 : R(2.4)) - R(0.4);
+            Rect ur = R4(right - Font_Measure(small, label) - R(2.2), R(0.5), right, caption_h - R(0.5));
+            UiSignal us = Ui_Hit(ui, Ui_Id("UpdateNote"), ur);
+            Draw_RectEx(dl, ur, HoverFill(app, Ui_Id("UpdateNote"), us, ColorAlpha(c->accent, 0.14f)), 0, 0, (f32)RectH(ur) / 2, NULL, 0, 0, 0);
+            Draw_RectEx(dl, RectCenter(R4(ur.x0 + R(0.5), ur.y0, ur.x0 + R(1.3), ur.y1), R(0.4), R(0.4)), c->accent, 0, 0, (f32)R(0.2), NULL, 0, 0, 0);
+            Draw_TextIn(dl, small, R4(ur.x0 + R(1.4), ur.y0, ur.x1 - R(0.6), ur.y1), c->text, label, 0.5f);
+            Ui_Tooltip(ui, Ui_Id("UpdateNote"), Str_PushFormat(fa, "moss %.*s is out.\nTo update: quit moss from the tray, then run  winget upgrade moss\nClick: what's new  \xC2\xB7  right-click: not this version",
+                                                               STR_ARG(in->update_version)));
+            Named(app, S("update note"), ur);
+            if (us.clicked && us.button == Mouse_Right) out->update_dismiss = 1;
+            else if (us.clicked) out->open_url = S("https://github.com/kevinmkchin/moss/releases");
+            if (caption_rect_count < App_MaxCaptionClientRects) caption_rects[caption_rect_count++] = ur;
         }
     }
 
@@ -7672,10 +8009,34 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
     if (app->palette_open) {
         b32 settings = app->palette_mode == PaletteMode_Settings, go = app->palette_mode == PaletteMode_GoTo;
         b32 accounts_mode = app->palette_mode == PaletteMode_Account, model_mode = app->palette_mode == PaletteMode_Model;
+        b32 shell_mode = app->palette_mode == PaletteMode_Shell;
+        s32 palette_more = 0;   // commands the short list leaves out (its last row shows them all)
+        // the shells a new tab can run: moss's own (cmd with clink) first, the ones found here, then the user's own
+        // (settings `shells`: "Name = command line | ...")
+        AppShell shells[32] = { { S("moss"), {0} } };
+        s32 shell_count = 1;
+        for (s32 k = 0; shell_mode && k < app->found_shell_count; k++) shells[shell_count++] = app->found_shells[k];
+        for (s64 at = 0; shell_mode && at < app->shells.count && shell_count < (s32)ArrayCount(shells);) {
+            s64 end = at;
+            while (end < app->shells.count && app->shells.data[end] != '|') end++;
+            String one = Str_Trim((String){ app->shells.data + at, end - at });
+            at = end + 1;
+            s64 eq = 0;
+            while (eq < one.count && one.data[eq] != '=') eq++;
+            AppShell s = eq < one.count ? (AppShell){ Str_Trim((String){ one.data, eq }), Str_Trim((String){ one.data + eq + 1, one.count - eq - 1 }) } : (AppShell){ one, one };
+            if (s.name.count && s.command.count) shells[shell_count++] = s;
+        }
         b32 outside = Blocker(app, 0);
-        s32 box_w = Min(settings ? R(52) : go ? R(58) : app->palette_mode == PaletteMode_Account ? R(56) : R(40), in->client_w - R(4));
-        s32 row_h = settings ? R(2.4) : R(2.2), pad = R(0.5);
+        s32 box_w = Min(settings ? R(64) : go ? R(58) : app->palette_mode == PaletteMode_Account || shell_mode ? R(56) : R(40), in->client_w - R(4));
+        s32 row_h = settings ? R(3.6) : R(2.2), pad = R(0.5);
         s32 fit = Max(3, (in->client_h - caption_h - R(8)) / row_h);
+        s32 settings_h = Min(in->client_h - caption_h - R(3), R(42));   // the same height on every tab
+        if (settings) fit = Max(2, (settings_h - 2 * pad - R(2.8)) / row_h);
+        // the settings' tabs: their groups, in table order
+        const char *cats[8] = {0};
+        s32 cat_count = 0;
+        for (s32 k = 0; k < Setting_Count && cat_count < 8; k++) if (!cat_count || strcmp(cats[cat_count - 1], g_Settings[k].group)) cats[cat_count++] = g_Settings[k].group;
+        app->settings_cat = Clamp(app->settings_cat, 0, cat_count - 1);
         String filter = TextEdit_String(&app->palette_edit);
         u64 filter_hash = Hash_Bytes(filter.data, (u64)filter.count, 0x5E1) | 1;
         if (filter_hash != app->palette_filter_hash) { app->palette_sel = 0; app->palette_top = 0; app->palette_filter_hash = filter_hash; }   // new text: the first match
@@ -7819,6 +8180,13 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 }
                 if (go_text.count) for (s32 i = 0; i < row_count; i++) pick_row[i] = i;
             }
+        } else if (shell_mode) {
+            // --- the shells (the text filters them) ---
+            for (s32 k = 0; k < shell_count; k++) {
+                if (filter.count && FuzzyScore(shells[k].name, filter) < 0) continue;
+                pick_row[pickable++] = row_count;
+                rows[row_count++] = (PaletteRow){ k, 0, NULL };
+            }
         } else if (model_mode) {
             // --- the models (the text filters them), then the name typed when it's none of them ---
             b32 known = 0;
@@ -7847,10 +8215,14 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         } else if (settings) {
             const char *group = NULL;
             for (s32 k = 0; k < Setting_Count; k++) {
-                b32 match = !filter.count || ContainsNoCase(Str_FromCStr(g_Settings[k].label), filter) ||
-                            ContainsNoCase(Str_FromCStr(g_Settings[k].group), filter) || ContainsNoCase(Str_FromCStr(g_Settings[k].note), filter);
+                b32 match = filter.count ? ContainsNoCase(Str_FromCStr(g_Settings[k].label), filter) || ContainsNoCase(Str_FromCStr(g_Settings[k].group), filter) ||
+                                           ContainsNoCase(Str_FromCStr(g_Settings[k].note), filter)
+                                         : !strcmp(g_Settings[k].group, cats[app->settings_cat]);
+                // only when they'd do something: what's behind the window (below 100% opacity), the image's strength (an image)
+                if (k == Setting_Backdrop && app->opacity > 0.995f && !app->backdrop) match = 0;
+                if (k == Setting_BackgroundStrength && !in->background_path.count) match = 0;
                 if (!match) continue;
-                if (!filter.count && (!group || strcmp(group, g_Settings[k].group) != 0)) { group = g_Settings[k].group; rows[row_count++] = (PaletteRow){ -1 - k, 0, NULL }; }
+                if (filter.count && (!group || strcmp(group, g_Settings[k].group) != 0)) { group = g_Settings[k].group; rows[row_count++] = (PaletteRow){ -1 - k, 0, NULL }; }
                 pick_row[pickable++] = row_count;
                 rows[row_count++] = (PaletteRow){ k, 0, NULL };
             }
@@ -7867,11 +8239,26 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 }
             }
             s32 first_command = row_count;
-            for (u32 k = 1; k < Cmd_Count; k++) {
+            for (u32 i = 0; i < (filter.count ? Cmd_Count - 1 : (u32)ArrayCount(g_PaletteList)); i++) {
+                // nothing typed: the short list, in its order; typed: every command
+                u32 k = filter.count ? i + 1 : g_PaletteList[i];
                 s32 score = filter.count ? FuzzyScore(Str_FromCStr(g_Commands[k].label), filter) : 0;
                 if (!g_Commands[k].label[0] || score < 0) continue;
                 pick_row[pickable++] = row_count;
                 rows[row_count++] = (PaletteRow){ score, k, NULL };
+            }
+            for (u32 k = 1; !filter.count && k < Cmd_Count; k++) {
+                // the rest, in the table's order: listed once "Show every command" was picked, else counted for its row
+                b32 listed = !g_Commands[k].label[0];
+                for (u32 i = 0; i < ArrayCount(g_PaletteList) && !listed; i++) listed = g_PaletteList[i] == k;
+                if (listed) continue;
+                if (!app->palette_all) { palette_more++; continue; }
+                pick_row[pickable++] = row_count;
+                rows[row_count++] = (PaletteRow){ 0, k, NULL };
+            }
+            if (palette_more) {
+                pick_row[pickable++] = row_count;
+                rows[row_count++] = (PaletteRow){ 0, Cmd_Count, NULL };   // "Show every command"
             }
             for (s32 i = 1; i < row_count; i++) {
                 // highest score first within the tabs and within the commands; ties keep table order
@@ -7925,6 +8312,13 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 account_step = e->key == Key_Left ? -1 : 1;
                 ui->consumed[i] = 1;
             }
+            if (settings && e->key == Key_Tab && !filter.count && !(kmods & (Mod_Ctrl | Mod_Alt))) {
+                app->settings_cat = (app->settings_cat + (kmods & Mod_Shift ? cat_count - 1 : 1)) % cat_count;
+                app->palette_sel = 0;
+                app->palette_top = 0;
+                ui->consumed[i] = 1;
+                continue;
+            }
             if (settings && (e->key == Key_Left || e->key == Key_Right) && pickable) {
                 act = rows[pick_row[Clamp(app->palette_sel, 0, pickable - 1)]].item;
                 step = e->key == Key_Left ? -1 : 1;
@@ -7943,6 +8337,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         app->palette_top = Clamp(app->palette_top, 0, Max(0, row_count - fit));
         s32 shown = Min(row_count - app->palette_top, fit);
         Rect box = R4((in->client_w - box_w) / 2, caption_h + R(1), (in->client_w + box_w) / 2, caption_h + R(1) + 2 * pad + R(2.4) + R(0.4) + shown * row_h + (go ? R(2.2) : 0));
+        if (settings) box.y1 = box.y0 + settings_h;
         s32 slide = PopupAppear(app, Ui_IdN(Ui_Id("PaletteIn"), app->palette_mode));
         box.y0 += slide;
         box.y1 += slide;
@@ -7963,8 +8358,43 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                     settings ? S("Type a setting") : go ? S("Go to a folder, or search recents, bookmarks, drives and places") :
                     accounts_mode && app->account_adding ? S("Name the new account (e.g. work, personal)") :
                     model_mode ? S("Pick a model for this claude (/model), or type one") :
+                    shell_mode ? S("A new tab with a shell (add your own in the settings: Terminal)") :
                     accounts_mode ? S("Enter: a claude tab as the account  \xC2\xB7  arrows: its theme  \xC2\xB7  a new name: add one") : S("Type a command"), c->text, c->dim, c->selection);
         Named(app, go ? S("goto edit") : S("palette edit"), edit);
+        if (settings) {
+            // --- the tabs: a category each (a click shows it; typed text searches them all, none marked) ---
+            CutTop(&body, R(0.4));
+            Rect tabs = CutLeft(&body, R(11));
+            CutLeft(&body, R(0.8));
+            {
+                // --- at the column's foot: the shown tab's settings back to how moss ships them (asks first) ---
+                Rect rr = CutBottom(&tabs, R(2.4));
+                u64 rid = Ui_Id("SettingsPageReset");
+                UiSignal rs2 = Ui_Hit(ui, rid, rr);
+                Draw_Rect(dl, rr, HoverFill(app, rid, rs2, c->hover), radius_small);
+                Draw_TextIn(dl, small, R4(rr.x0 + R(0.8), rr.y0, rr.x1, rr.y1), rs2.hovered ? c->text : c->dim, S("Reset this page"), 0);
+                Ui_Tooltip(ui, rid, Str_PushFormat(fa, "%s's settings back to how moss ships them", cats[app->settings_cat]));
+                Named(app, S("settings reset page"), rr);
+                if (rs2.clicked) { app->reset_confirm = 2 + app->settings_cat; app->palette_open = 0; reset_asked = 1; }
+            }
+            Draw_Rect(dl, R4(body.x0 - R(0.4), body.y0, body.x0 - R(0.4) + Max(1, R(0.06)), body.y1), c->line, 0);
+            for (s32 k = 0; k < cat_count; k++) {
+                Rect tr = CutTop(&tabs, R(2.4));
+                u64 tid = Ui_IdN(Ui_Id("SettingsTab"), (u64)k);
+                UiSignal ts = Ui_Hit(ui, tid, tr);
+                b32 cur = !filter.count && k == app->settings_cat;
+                Draw_Rect(dl, tr, cur ? c->selection : HoverFill(app, tid, ts, c->hover), radius_small);
+                Draw_TextIn(dl, font, R4(tr.x0 + R(0.8), tr.y0, tr.x1, tr.y1), cur ? c->text : c->dim, Str_FromCStr(cats[k]), 0);
+                Named(app, Str_PushFormat(fa, "settings tab %s", cats[k]), tr);
+                if (ts.clicked) {
+                    app->settings_cat = k;
+                    memset(&app->palette_edit, 0, sizeof(app->palette_edit));
+                    app->palette_sel = 0;
+                    app->palette_top = 0;
+                    app->setting_editing = 0;
+                }
+            }
+        }
         Draw_PushClip(dl, body);
         for (s32 j = app->palette_top; j < app->palette_top + shown; j++) {
             Rect row = CutTop(&body, row_h);
@@ -8008,7 +8438,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             while (pick_index < pickable && pick_row[pick_index] != j) pick_index++;
             u64 row_id = settings ? Ui_IdN(Ui_Id("SettingRow"), (u64)pr->item) : go ? Ui_IdN(Ui_Id("GotoRow"), Hash_Bytes(go_rows[pr->item].path.data, (u64)go_rows[pr->item].path.count, (u64)go_rows[pr->item].group)) :
                          pr->tab ? Ui_IdN(Ui_Id("PaletteTab"), pr->tab->id) :
-                         accounts_mode || model_mode ? Ui_IdN(Ui_Id("PaletteItem"), (u64)pr->item + ((u64)app->palette_mode << 32)) : Ui_IdN(Ui_Id("PaletteRow"), pr->cmd);
+                         accounts_mode || model_mode || shell_mode ? Ui_IdN(Ui_Id("PaletteItem"), (u64)pr->item + ((u64)app->palette_mode << 32)) : Ui_IdN(Ui_Id("PaletteRow"), pr->cmd);
             UiSignal rs = Ui_Hit(ui, row_id, row);
             if (selected) Draw_Rect(dl, row, c->selection, radius_small);
             else Draw_Rect(dl, row, HoverFill(app, row_id, rs, c->hover), radius_small);
@@ -8058,6 +8488,16 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 CutLeft(&in_row, R(0.8));
                 if (g->note.count) Draw_TextIn(dl, small, in_row, c->dim, g->note, 0);
                 Named(app, Str_PushFormat(fa, "goto %.*s", STR_ARG(g->label)), row);
+                if (rs.clicked) { app->palette_sel = pick_index; run = 1; }
+                continue;
+            }
+            if (shell_mode) {
+                const AppShell *sh = &shells[pr->item];
+                Draw_Icon(dl, icons_small, CutLeft(&in_row, R(1.8)), pr->item ? c->dim : c->accent, Icon_Prompt);
+                Draw_TextIn(dl, font, CutLeft(&in_row, Min(Font_Measure(font, sh->name), RectW(in_row))), c->text, sh->name, 0);
+                CutLeft(&in_row, R(0.8));
+                Draw_TextIn(dl, small, in_row, c->dim, pr->item ? sh->command : S("cmd with clink: completion, suggestions, unix tools, the browser follows it"), 0);
+                Named(app, Str_PushFormat(fa, "palette shell %.*s", STR_ARG(sh->name)), row);
                 if (rs.clicked) { app->palette_sel = pick_index; run = 1; }
                 continue;
             }
@@ -8115,6 +8555,17 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 continue;
             }
             if (!settings) {
+                if (pr->cmd == Cmd_Count) {
+                    // --- the short list's last row: every command ---
+                    String more = Str_PushFormat(fa, "Show every command  (%d more)", palette_more);
+                    Draw_Icon(dl, icons_small, CutLeft(&in_row, R(1.8)), c->dim, Icon_ChevronDown);
+                    Draw_TextIn(dl, font, in_row, c->dim, more, 0);
+                    Named(app, S("palette show every command"), row);
+                    if (rs.clicked) { app->palette_sel = pick_index; run = 1; }
+                    continue;
+                }
+                if (app->palette_all && !filter.count && j == (s32)ArrayCount(g_PaletteList))
+                    Draw_Rect(dl, R4(row.x0 + R(0.7), row.y0, row.x1 - R(0.7), row.y0 + Max(1, R(0.06))), c->line, 0);   // the rest under a hairline
                 String label = pr->tab ? PaneTabLabel(app, pr->tab) : Str_FromCStr(g_Commands[pr->cmd].label);
                 if (pr->tab) {
                     const TermTab *st = FindServerTab(app, pr->tab->term_id);
@@ -8137,21 +8588,20 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             if (k == Setting_Font) value = app->term_font;
             if (k == Setting_ReaderTheme) value = Str_FromCStr(g_ReaderThemeNames[app->reader_theme % 5][0]);
             if (k == Setting_ReaderSize) value = Str_PushFormat(fa, "%g pt", (double)app->reader_pt);
-            if (k == Setting_Cursor) value = app->cursor == 1 ? S("Bar") : app->cursor == 2 ? S("Underline") : S("Block");
+            if (k == Setting_Cursor) value = Str_PushFormat(fa, "%s%s", app->cursor == 1 ? "Bar" : app->cursor == 2 ? "Underline" : "Block", app->cursor_blink ? ", blinking" : "");
             if (k == Setting_Backdrop) value = app->backdrop == 1 ? S("Acrylic") : app->backdrop == 2 ? S("Mica") : S("The desktop");
             if (k == Setting_FontSize) value = Str_PushFormat(fa, "%g pt", (double)app->term_font_pt);
             if (k == Setting_Opacity) value = Str_PushFormat(fa, "%d%%", (int)(app->opacity * 100 + 0.5f));
             if (k == Setting_BackgroundStrength) value = app->background_strength ? Str_PushFormat(fa, "%d%%", app->background_strength) : S("Off");
             if (k == Setting_Agent) value = app->agent_command.count ? app->agent_command : S("claude");
-            if (k == Setting_Agents) value = app->agents.count ? app->agents : S("the usual ones");
-            if (k == Setting_SidebarHide) value = app->side_hide.count ? app->side_hide : S("none");
-            b32 on = k == Setting_HiddenFiles ? !app->hide_hidden : k == Setting_FolderSizes ? !app->folder_sizes_off : k == Setting_CursorBlink ? app->cursor_blink : k == Setting_Ligatures ? app->ligatures :
-                     k == Setting_CopyOnSelect ? !app->copy_on_select_off : k == Setting_DimUnfocused ? !app->dim_unfocused_off : k == Setting_ClaudeChat ? !app->chat_off : k == Setting_ReadAloud ? app->read_aloud : k == Setting_KeepActive ? !app->keep_active_off : k == Setting_ExplorerMenu ? app->explorer_menu :
+            if (k == Setting_Shells) value = app->shells.count ? app->shells : S("none");
+            b32 on = k == Setting_HiddenFiles ? !app->hide_hidden : k == Setting_FolderSizes ? !app->folder_sizes_off : k == Setting_Ligatures ? app->ligatures :
+                     k == Setting_CopyOnSelect ? !app->copy_on_select_off : k == Setting_DimUnfocused ? !app->dim_unfocused_off : k == Setting_ClaudeChat ? !app->chat_off : k == Setting_ReadAloud ? app->read_aloud : k == Setting_KeepActive ? !app->keep_active_off : k == Setting_UpdateCheck ? !app->update_check_off : k == Setting_ExplorerMenu ? app->explorer_menu :
                      k == Setting_StartWithWindows ? app->start_with_windows : k == Setting_Notifications ? !app->notifications_off :
                      k == Setting_VsEnv ? !app->vs_env_off : k == Setting_GoodProgrammer ? app->good_programmer : 0;
             b32 clicked_value = 0;
             if (sd->kind == SettingKind_Choice) {
-                s32 wide = k == Setting_Theme || k == Setting_Font || k == Setting_Backdrop || k == Setting_ReaderTheme ? R(11) : R(5);
+                s32 wide = k == Setting_Theme || k == Setting_Font || k == Setting_Backdrop || k == Setting_ReaderTheme || k == Setting_Cursor ? R(11) : R(5);
                 Rect more = RectCenter(CutRight(&in_row, R(2)), R(2), R(1.8));
                 Rect val = CutRight(&in_row, wide);
                 Rect less = RectCenter(CutRight(&in_row, R(2)), R(2), R(1.8));
@@ -8162,6 +8612,11 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 Draw_TextIn(dl, font, val, c->text, value, 0.5f);
                 if (ls.clicked) { act = k; step = -1; app->palette_sel = pick_index; clicked_value = 1; }
                 else if (ms.clicked) { act = k; step = 1; app->palette_sel = pick_index; clicked_value = 1; }
+            } else if (k == Setting_VsEnv && app->missing_vs) {
+                // no Visual Studio with C++ here: nothing to turn on
+                CutRight(&in_row, R(0.3));
+                Draw_TextIn(dl, font, CutRight(&in_row, Font_Measure(font, S("none installed"))), c->faint, S("none installed"), 1);
+                clicked_value = 1;   // a click does nothing
             } else if (sd->kind == SettingKind_Bool) {
                 CutRight(&in_row, R(0.3));
                 Rect box2 = RectCenter(CutRight(&in_row, R(1.6)), R(1.6), R(1.6));
@@ -8171,7 +8626,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 Rect er = RectCenter(CutRight(&in_row, R(18)), R(18), R(1.9));
                 Draw_RectEx(dl, er, c->bg, c->accent, 1, radius_small, NULL, 0, 0, 0);
                 Ui_TextEdit(ui, Ui_Id("SettingEdit"), &app->setting_edit, R4(er.x0 + R(0.4), er.y0, er.x1 - R(0.4), er.y1), font, 1,
-                            k == Setting_Agent ? S("claude") : k == Setting_Agents ? S("codex gemini aider ...") : S("C:\\dev; D:\\work"), c->text, c->dim, c->selection);
+                            k == Setting_Agent ? S("claude") : S("Nushell = nu.exe | Fish = C:\\msys64\\usr\\bin\\fish.exe -i"), c->text, c->dim, c->selection);
             } else if (sd->kind == SettingKind_Text) {
                 CutRight(&in_row, R(0.3));
                 Draw_TextIn(dl, font, CutRight(&in_row, Min(Font_Measure(font, value), R(18))), c->dim, value, 1);
@@ -8186,10 +8641,13 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 }
             }
             CutRight(&in_row, R(0.6));
-            Rect label_r = CutLeft(&in_row, Font_Measure(font, Str_FromCStr(sd->label)));
+            Rect label_r = in_row, note_r = in_row;
+            label_r.y1 = label_r.y0 + RectH(in_row) / 2 + R(0.2);
+            note_r.y0 = label_r.y1 - R(0.2);
+            label_r.y0 += R(0.4);
+            note_r.y1 -= R(0.4);
             Draw_TextIn(dl, font, label_r, c->text, Str_FromCStr(sd->label), 0);
-            CutLeft(&in_row, R(0.8));
-            Draw_TextIn(dl, small, in_row, c->dim, Str_FromCStr(sd->note), 0);
+            Draw_TextIn(dl, small, note_r, c->dim, k == Setting_VsEnv && app->missing_vs ? S("needs Visual Studio with C++ (the Build Tools are free)") : Str_FromCStr(sd->note), 0);
             Named(app, Str_PushFormat(fa, "setting %s", sd->label), row);
             if (act < 0 && !editing && !clicked_value && rs.clicked) { act = k; step = 0; app->palette_sel = pick_index; }
         }
@@ -8228,6 +8686,14 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         if (run && pickable && act < 0) {
             const PaletteRow *pr = &rows[pick_row[Clamp(app->palette_sel, 0, pickable - 1)]];
             if (settings) { act = pr->item; step = 0; }
+            else if (shell_mode) {
+                // a new tab in the focused pane, its shell's command line with it (none: moss's cmd)
+                app->palette_open = 0;
+                PaneTab *ft = panes->selected;
+                RequestTab(app, &f, ft ? ft->node : panes->root, TermNew_Shell, FocusedCwd(app));
+                f.new_tabs.data[f.new_tabs.count - 1].shell = Str_PushCopy(fa, shells[pr->item].command);
+                Logf("app", "new tab with %.*s", STR_ARG(shells[pr->item].name));
+            }
             else if (model_mode) {
                 // typed into its claude's prompt: /model and the name, Enter (not while a turn runs)
                 app->palette_open = 0;
@@ -8247,6 +8713,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                     app->pending_account_len = (s32)CopyInto(app->pending_account, sizeof(app->pending_account), filter).count;
                     Logf("app", "add account %.*s", STR_ARG(filter));
                 }
+            } else if (pr->cmd == Cmd_Count) {
+                app->palette_all = 1;   // every command: the palette stays, the selection where it was
             } else {
                 app->palette_open = 0;
                 if (pr->tab) Panes_Select(panes, pr->tab);   // shown in its pane and focused
@@ -8296,17 +8764,21 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 app->reader_pt = Clamp(app->reader_pt + (step < 0 ? -1 : 1), 8, 28);
                 key = S("reader_size"); val = Str_PushFormat(fa, "%g", (double)app->reader_pt);
             } else if (act == Setting_Cursor) {
-                app->cursor = (u8)((app->cursor + (step < 0 ? 2 : 1)) % 3);
+                // block, bar, underline, each steady then blinking
+                s32 at = (app->cursor * 2 + (app->cursor_blink ? 1 : 0) + (step < 0 ? 5 : 1)) % 6;
+                app->cursor = (u8)(at / 2);
+                app->cursor_blink = at & 1;
+                SetSetting(out, S("cursor_blink"), app->cursor_blink ? S("on") : S("off"));
                 key = S("cursor"); val = app->cursor == 1 ? S("bar") : app->cursor == 2 ? S("underline") : S("block");
-            } else if (act == Setting_CursorBlink) {
-                app->cursor_blink = !app->cursor_blink;
-                key = S("cursor_blink"); val = app->cursor_blink ? S("on") : S("off");
             } else if (act == Setting_CopyOnSelect) {
                 app->copy_on_select_off = !app->copy_on_select_off;
                 key = S("copy_on_select"); val = app->copy_on_select_off ? S("off") : S("on");
             } else if (act == Setting_KeepActive) {
                 app->keep_active_off = !app->keep_active_off;
                 key = S("keep_active"); val = app->keep_active_off ? S("off") : S("on");
+            } else if (act == Setting_UpdateCheck) {
+                app->update_check_off = !app->update_check_off;
+                key = S("update_check"); val = app->update_check_off ? S("off") : S("on");
             } else if (act == Setting_DimUnfocused) {
                 app->dim_unfocused_off = !app->dim_unfocused_off;
                 key = S("dim_unfocused"); val = app->dim_unfocused_off ? S("off") : S("on");
@@ -8334,22 +8806,23 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 pct = Clamp(pct, 20, 100);
                 app->opacity = (f32)pct / 100.0f;
                 key = S("opacity"); val = Str_PushFormat(fa, "%d", pct);
+            } else if (act == Setting_VsEnv && app->missing_vs) {
+                // nothing to turn on
             } else if (kind == SettingKind_Bool) {
                 b32 *off = act == Setting_HiddenFiles ? &app->hide_hidden : act == Setting_FolderSizes ? &app->folder_sizes_off : act == Setting_Notifications ? &app->notifications_off : &app->vs_env_off;
                 *off = !*off;
                 key = Str_FromCStr(act == Setting_HiddenFiles ? "hidden_files" : act == Setting_FolderSizes ? "folder_sizes" : act == Setting_Notifications ? "notifications" : "vs_env");
                 val = *off ? S("off") : S("on");
             } else if (kind == SettingKind_Text && step == 0) {
-                TextEdit_Set(&app->setting_edit, act == Setting_Agent ? app->agent_command : act == Setting_Agents ? app->agents : app->side_hide);
+                TextEdit_Set(&app->setting_edit, act == Setting_Agent ? app->agent_command : app->shells);
                 app->setting_editing = act + 1;
             } else if (kind == SettingKind_Text && step == 2) {
                 String edited = TextEdit_String(&app->setting_edit);
                 if (act == Setting_Agent) app->agent_command = CopyInto(app->agent_buf, sizeof(app->agent_buf), edited);
-                else if (act == Setting_Agents) app->agents = CopyInto(app->agents_buf, sizeof(app->agents_buf), edited);
-                else app->side_hide = CopyInto(app->side_hide_buf, sizeof(app->side_hide_buf), edited);
+                else app->shells = CopyInto(app->shells_buf, sizeof(app->shells_buf), edited);
                 app->setting_editing = 0;
-                key = Str_FromCStr(act == Setting_Agent ? "agent" : act == Setting_Agents ? "agents" : "sidebar_hide");
-                val = act == Setting_Agent ? app->agent_command : act == Setting_Agents ? app->agents : app->side_hide;
+                key = act == Setting_Agent ? S("agent") : S("shells");
+                val = act == Setting_Agent ? app->agent_command : app->shells;
             } else if (act == Setting_Background && step == 0) {
                 out->choose_background = 1;
             } else if (act == Setting_BackgroundStrength) {
@@ -8378,8 +8851,19 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         if (answer) app->paste_confirm = 0;
     }
     if (app->reset_confirm && !reset_asked && !app->paste_confirm && !app->confirm_tab) {
-        s32 answer = ConfirmBox(app, S("Reset every setting?"), S("The old ones are kept in settings-old.txt."), S("Reset"), S("reset settings"), 1);
-        if (answer > 0) out->reset_settings = 1;
+        // every setting, or one settings tab's (its rows' settings.txt keys)
+        const char *page = NULL;
+        TextBuilder page_keys = { fa, NULL, 0, 0 };
+        for (s32 k = 0, cat = -1; k < Setting_Count && app->reset_confirm >= 2; k++) {
+            if (k == 0 || strcmp(g_Settings[k].group, g_Settings[k - 1].group)) cat++;
+            if (cat != app->reset_confirm - 2) continue;
+            page = g_Settings[k].group;
+            if (g_Settings[k].keys[0]) TB_Format(&page_keys, "%s%s", page_keys.count ? " " : "", g_Settings[k].keys);
+        }
+        s32 answer = page ? ConfirmBox(app, Str_PushFormat(fa, "Reset %s?", page), S("Its settings go back to how moss ships them."), S("Reset"), S("reset settings"), 1)
+                          : ConfirmBox(app, S("Reset every setting?"), S("The old ones are kept in settings-old.txt."), S("Reset"), S("reset settings"), 1);
+        if (answer > 0 && page) out->reset_keys = TB_String(&page_keys);
+        else if (answer > 0) out->reset_settings = 1;
         if (answer) app->reset_confirm = 0;
     }
     if (app->confirm_tab) {
@@ -8582,8 +9066,12 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
 
 b32 App_FindLabel(App *app, String label, s32 *x, s32 *y)
 {
+    // a '*' at the end: any label starting with the rest
+    b32 prefix = label.count && label.data[label.count - 1] == '*';
     for (s32 i = 0; i < app->named_count; i++) {
-        if (!Str_EqualNoCase(app->named[i].name, label)) continue;
+        String name = app->named[i].name;
+        if (prefix && name.count >= label.count - 1) name.count = label.count - 1;
+        if (!Str_EqualNoCase(name, prefix ? (String){ label.data, label.count - 1 } : label)) continue;
         *x = (app->named[i].rect.x0 + app->named[i].rect.x1) / 2;
         *y = (app->named[i].rect.y0 + app->named[i].rect.y1) / 2;
         return 1;

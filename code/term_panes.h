@@ -23,6 +23,7 @@ typedef struct PaneTab {
     f32 inactive_t;             // 0 focused .. 1 dimmed (animated)
     s32 strip_x[2];             // its place in the strip last frame (drags)
     b32 browsing;               // shows its file browser instead of its shell
+    b32 welcome;                // shows the welcome page over its shell (a first start with nothing to restore) until a key
     struct Browser *browser;    // the browser's state (term_app.c), made when first opened
     String browse_path;         // the browser's folder, kept by the session
     b32 viewing;                // shows a picture over its shell or browser (its viewer)

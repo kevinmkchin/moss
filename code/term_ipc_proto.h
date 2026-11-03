@@ -69,7 +69,7 @@ enum
 
 // Bump whenever a message's layout or meaning changes: a window from another build is turned away
 // with a clear message instead of misreading the stream.
-#define TERM_PROTOCOL_VERSION 20
+#define TERM_PROTOCOL_VERSION 21
 
 struct msg_attach
 {
@@ -87,6 +87,7 @@ enum
     TAB_RUNNING     = 1 << 4, // a shell running a program (its cmd has a child process)
     TAB_ACCOUNT_HELD = 1 << 5, // its claude's login, organization or email changed: its turn was stopped and input to it is
                                // dropped until MSG_ACCOUNT_OK (msg_tab's account-was string has the old one)
+    TAB_OTHER_SHELL = 1 << 6, // another shell than moss's cmd (PowerShell, Git Bash, WSL, the user's own): no clink, no prompt marks
 };
 
 struct msg_tabs

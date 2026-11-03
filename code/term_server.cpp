@@ -40,6 +40,8 @@ struct tab
                             // the Enter of a command line, idle the moment its prompt is back (OSC 9;9)
     std::string Program;    // the command line of the program it runs, when a restart runs it again (settings
                             // `restore_programs`); kept in tabs.txt
+    std::string Shell;      // another shell's command line (PowerShell, Git Bash, WSL, the user's own; empty = cmd with
+                            // clink), kept in tabs.txt
     bool32 PromptSeen;      // its prompt reports itself (OSC 9;9)
     bool32 AtPrompt;        // the prompt printed and no Enter went in since
     u64 EnterAtMs;          // the last Enter typed into it
@@ -395,6 +397,13 @@ static std::string ClaudeAccount(DWORD Pid, const std::string& SessionId, const 
         {
             size_t At = Usage == std::string::npos ? Usage : Tail.find(Field, Usage);
             if(At != std::string::npos && At - Usage < 1024) { Context += strtoull(Tail.c_str() + At + strlen(Field), 0, 10); }
+        }
+        // compacted since: what the compact left (no reply has said yet)
+        size_t Compact = Tail.rfind("\"subtype\":\"compact_boundary\"");
+        size_t Post = Compact == std::string::npos ? Compact : Tail.find("\"postTokens\":", Compact);
+        if(Post != std::string::npos && (Usage == std::string::npos || Compact > Usage) && Post - Compact < 4096)
+        {
+            Context = strtoull(Tail.c_str() + Post + 13, 0, 10);
         }
     }
     if(Model.empty())
@@ -964,8 +973,9 @@ static void StartTab(tab& Tab, s32 Cols, s32 Rows, HANDLE Job, HANDLE Wake, serv
             Tab.LaunchedAtMs = NowMs;
         }
     }
-    // cmd strips the outer quotes of a /k string that holds more than one quoted part.
+    // cmd strips the outer quotes of a /k string that holds more than one quoted part. Another shell runs as it is.
     std::wstring Cmd = std::wstring(L"\"") + Exe + L"\"" + (Inner.empty() ? std::wstring() : L" /k \"" + Inner + L"\"");
+    if(!Tab.Shell.empty() && Tab.SessionId.empty()) { Cmd = Utf8ToWide(Tab.Shell); }
 
     // --- environment: drop the markers a parent Claude Code session leaves behind (ClaudeMarkers) ---
     // Inherited clink config locations are dropped, so another clink setup never leaks into term's.
@@ -1045,17 +1055,18 @@ static void StartTab(tab& Tab, s32 Cols, s32 Rows, HANDLE Job, HANDLE Wake, serv
         Tab.Exited = true;
         Logf("server", "tab %u: %s", Tab.Id, Error.c_str());
     }
-    Logf("server", "tab %u started: %s in %s, %dx%d%s", Tab.Id, Tab.SessionId.empty() ? "shell" : "claude", WideToUtf8(Cwd).c_str(), Cols, Rows,
+    Logf("server", "tab %u started: %s in %s, %dx%d%s", Tab.Id, !Tab.SessionId.empty() ? "claude" : Tab.Shell.empty() ? "shell" : Tab.Shell.c_str(), WideToUtf8(Cwd).c_str(), Cols, Rows,
          Tab.SessionId.empty() ? "" : (" session " + Tab.SessionId).c_str());
 }
 
 // Shell: a plain cmd. Otherwise claude runs in it, with SessionId or a brand new one.
 static tab* OpenTab(server_state& Server, bool32 Shell, const std::string& SessionId, const std::string& HistoryId, const std::string& Cwd,
                     const std::string& Title, const std::string& ConfigDir, s32 Cols, s32 Rows, u32 Request,
-                    const std::string& AgentCommand, HANDLE Job, HANDLE Wake, u64 NowMs)
+                    const std::string& AgentCommand, const std::string& ShellCommand, HANDLE Job, HANDLE Wake, u64 NowMs)
 {
     tab* T = new tab();
     T->AgentCommand = Utf8ToWide(AgentCommand);
+    T->Shell = Shell ? ShellCommand : std::string();
     T->ConfigDir = Shell ? std::string() : ConfigDir;
     T->Id = ++Server.NextId;
     T->Request = Request;
@@ -1295,7 +1306,8 @@ static std::string EncodeTabs(const server_state& Server)
         M.Request = T->Request;
         std::string Agent = !T->SessionId.empty() ? std::string("claude") : T->Agent;
         M.Flags = (Agent.empty() ? 0 : TAB_AGENT) | (T->TitleBusy ? TAB_BUSY : 0) | (T->NeedsInput ? TAB_NEEDS_INPUT : 0) |
-                  (T->Exited ? TAB_EXITED : 0) | (T->Running ? TAB_RUNNING : 0) | (TabHeld(*T) ? TAB_ACCOUNT_HELD : 0);
+                  (T->Exited ? TAB_EXITED : 0) | (T->Running ? TAB_RUNNING : 0) | (TabHeld(*T) ? TAB_ACCOUNT_HELD : 0) |
+                  (!T->Shell.empty() ? TAB_OTHER_SHELL : 0);
         M.Cpu = (float)(s32)(T->Cpu + 0.5f); // whole percents: a change of a tenth doesn't resend the list
         M.KeyLen = (u32)Key.size();
         M.NameLen = (u32)Name.size();
@@ -1436,15 +1448,16 @@ static std::wstring TabsFilePath()
 }
 
 // One line per tab: "tab|shell <tab> lasting id <tab> cwd <tab> project <tab> title <tab> owner <tab> then a claude
-// tab's config folder (its account), a shell's program (run again)". The layout is the window's (session.json): it finds
+// tab's config folder (its account), a shell's program (run again), another shell's command line". The layout is the window's (session.json): it finds
 // the tabs again by their lasting ids.
 static std::string TabsFileContents(const server_state& Server)
 {
     std::string Out;
     for(const tab* T : Server.Tabs)
     {
-        std::string Fields[6] = {T->SessionId.empty() ? T->HistoryId : T->SessionId, T->Cwd, T->Project, T->Title, T->Owner,
-                                 T->SessionId.empty() ? T->Program : T->ConfigDir};
+        std::string Fields[7] = {T->SessionId.empty() ? T->HistoryId : T->SessionId, T->Cwd, T->Project, T->Title, T->Owner,
+                                 T->SessionId.empty() ? (T->Shell.empty() ? T->Program : std::string()) : T->ConfigDir,
+                                 T->SessionId.empty() ? T->Shell : std::string()};
         Out += T->SessionId.empty() ? "shell" : "tab";
         for(std::string& F : Fields)
         {
@@ -1667,8 +1680,9 @@ static int ServerMain()
                 std::string ConfigDir = F[0] == "tab" && F.size() >= 7 ? F[6] : std::string();   // a claude of another account resumes under it
                 bool32 Claude = (F[0] == "tab" && !SessionFilePath(!ConfigDir.empty() ? Utf8ToWide(ConfigDir) : ClaudeConfigDir(), F[1]).empty());
                 std::string Program = F[0] == "shell" && F.size() >= 7 ? F[6] : std::string();   // a shell's program runs again
+                std::string Shell = F[0] == "shell" && F.size() >= 8 ? F[7] : std::string();     // another shell's
                 tab* T = OpenTab(Server, !Claude, F[1], Claude ? std::string() : F[1], F[2], Claude ? F[4] : std::string(), ConfigDir, 120, 40, 0,
-                                 Program, Job, Wake, GetTickCount64());
+                                 Program, Shell, Job, Wake, GetTickCount64());
                 if(F.size() >= 6) { T->Owner = F[5]; }
                 if(!Program.empty()) { Logf("server", "tab %u runs again: %s", T->Id, Program.c_str()); }
             }
@@ -1914,10 +1928,10 @@ static int ServerMain()
                 {
                     msg_new_tab N = {};
                     memcpy(&N, Payload.data(), sizeof(N));
-                    // cwd \0 session \0 agent command
+                    // cwd \0 session \0 agent command \0 config folder \0 another shell's command line
                     std::string Rest = Payload.substr(sizeof(N));
-                    std::string Parts[4];
-                    for(s32 K = 0, At = 0; K < 4 && At <= (s32)Rest.size(); ++K)
+                    std::string Parts[5];
+                    for(s32 K = 0, At = 0; K < 5 && At <= (s32)Rest.size(); ++K)
                     {
                         size_t Zero = Rest.find('\0', At);
                         Parts[K] = Rest.substr(At, Zero == std::string::npos ? std::string::npos : Zero - At);
@@ -1926,7 +1940,7 @@ static int ServerMain()
                     std::string Cwd = Parts[0].empty() ? Server.LaunchCwd : Parts[0];
                     bool32 Claude = N.Kind == NEW_TAB_CLAUDE;
                     tab* T = OpenTab(Server, !Claude, Parts[1], std::string(), Cwd, std::string(), Parts[3], N.Cols, N.Rows, N.Request,
-                                     Claude ? std::string() : Parts[2], Job, Wake, NowMs);   // a shell's: run it first (an editor)
+                                     Claude ? std::string() : Parts[2], Parts[4], Job, Wake, NowMs);   // a shell's: run it first (an editor)
                     T->Owner = C.Name;
                 }
                 else if(Type == MSG_SET_OWNER && Payload.size() >= 4)

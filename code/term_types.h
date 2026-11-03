@@ -32,6 +32,7 @@ enum {
     TermTab_Exited = 1 << 3,
     TermTab_Running = 1 << 4,     // a shell running a program
     TermTab_AccountHeld = 1 << 5, // its claude's account changed: stopped, input dropped until AppOutput.account_ok
+    TermTab_OtherShell = 1 << 6,  // another shell than moss's cmd (TermNewTab.shell): it doesn't follow the browser
 };
 typedef struct TermTab {
     u32 id;          // the server's id (0 = none)
@@ -74,7 +75,7 @@ typedef struct TermWatch { u32 tab_id; s32 cols, rows; b32 shown; } TermWatch;  
 typedef struct TermInput { u32 tab_id; String bytes; } TermInput;
 enum { TermNew_Shell = 0, TermNew_Claude = 1, TermNew_Agent = 2 };
 // command: the agent's (TermNew_Agent); config_dir: claude's account (its config folder, empty = the default)
-typedef struct TermNewTab { u32 request; u32 kind; s32 cols, rows; String cwd; String session; String command; String config_dir; } TermNewTab;
+typedef struct TermNewTab { u32 request; u32 kind; s32 cols, rows; String cwd; String session; String command; String config_dir; String shell; } TermNewTab;   // shell: another shell's command line (empty: moss's cmd)
 // A terminal theme: the terminal's colors (0xRRGGBB); the chrome is made from them.
 typedef struct TermTheme {
     const char *name;

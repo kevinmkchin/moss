@@ -1,0 +1,46 @@
+# Other shells: the user's own in the settings (Terminal, "Your own shells"); the shells palette (Ctrl+Shift+Space, or a
+# right-click on +) opens a tab with one. Headless runs find none of the machine's shells, only moss's and the user's.
+waitfor λ
+key Ctrl+,
+waitlabel setting Theme
+cursorui settings tab Terminal
+lmb down
+lmb up
+waitlabel setting Your own shells
+cursorui setting Your own shells
+lmb down
+lmb up
+sleep 300
+type Echo shell = cmd.exe /d /k echo other-shell-here
+key Enter
+sleep 300
+waitidle
+capture out/settings.png
+key Escape
+waitgone setting Theme
+key Ctrl+Shift+Space
+waitlabel palette shell Echo shell
+sleep 300
+waitidle
+capture out/palette.png
+cursorui palette shell Echo shell
+lmb down
+lmb up
+waitfor other-shell-here
+sleep 500
+waitidle
+capture out/tab.png
+dump tabs
+# --- a right-click on + opens the same palette; moss's own shell from it ---
+cursorui new tab 0
+rmb down
+rmb up
+waitlabel palette shell moss
+cursorui palette shell moss
+lmb down
+lmb up
+waitfor λ
+sleep 500
+waitidle
+capture out/moss_tab.png
+exit
