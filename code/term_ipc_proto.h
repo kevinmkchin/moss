@@ -69,7 +69,7 @@ enum
 
 // Bump whenever a message's layout or meaning changes: a window from another build is turned away
 // with a clear message instead of misreading the stream.
-#define TERM_PROTOCOL_VERSION 21
+#define TERM_PROTOCOL_VERSION 22
 
 struct msg_attach
 {
@@ -111,6 +111,8 @@ struct msg_tab
     u32 AccountWasLen; // TAB_ACCOUNT_HELD: the account before it changed, the same way
     u32 ConfigDirLen; // claude: its config folder (CLAUDE_CONFIG_DIR, an account of accounts.txt); empty = the default account's
     u32 HoldWhyLen;   // TAB_ACCOUNT_HELD for a broken folder rule: why (empty = held for an account change)
+    u32 RemoteLen;    // claude over ssh: its host (user@host as the tab's ssh names it); empty = a local claude
+    u32 RemoteCwdLen; // and its folder there
 };
 
 struct msg_watch

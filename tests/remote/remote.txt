@@ -1,0 +1,20 @@
+# Claude Code over SSH (run.sh fakes the ssh and the host): the tab becomes a claude tab once the link finds the claude
+# there: its conversation from the host's transcript, the account line from the host's login, a turn coming in as it runs.
+waitfor λ
+type python fake_ssh.py me@devbox
+key Enter
+waitfor fake-claude ready
+waitlabel chat prompt
+waitlabel claude model
+sleep 8000
+waitidle
+capture out/remote_chat.png
+type Check the disk
+key Enter
+waitlabel tool Bash echo turn 1
+waitfor You said Check the disk
+waitgone chat status
+sleep 1500
+waitidle
+capture out/remote_turn.png
+dump tabs

@@ -427,6 +427,29 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   copied on select, Ctrl+C / Ctrl+Shift+C too (`ChatSelectionText`: wrapped lines joined, list markers kept). Each
   Claude heading has a copy button: the reply's words as claude wrote them (markdown), to the next prompt.
 
+## Claude Code over SSH
+
+- A tab whose cmd runs `ssh.exe` and shows claude's title (✳, a spinner, "Claude") gets a link (`term_remote.cpp`): the
+  server runs a second ssh to the same host with the tab's own options (`ParseSshLine`: -F -i -J -l -o -p -4 -6; never
+  forwards), `-T -o BatchMode=yes` (keys or an agent only; a password login just gets no link), and sends a sh script
+  (`g_RemoteScript`) to `sh -s <port>`. The script (Linux: /proc) finds the claude of this ssh session (its environment's
+  `SSH_CLIENT` names the tab's ssh's local port, `ProcessTcpPort`; else the user's only claude there), its config folder
+  and folder, its session (`sessions/<pid>.json`, else the newest transcript of its folder), and streams back the
+  transcript (from its last 16 MB), the subagents' files and the account's fields (email, organization, the
+  subscription type; an environment variable holding a key or token only by name). Only those leave the host.
+- The link writes them to a mirror of the claude's config folder (`%TEMP%\moss-remote<instance>\<host>-<ssh pid>\...`,
+  only `projects/...` paths; deleted with the link) and the tab becomes a claude tab whose `ConfigDir` is the mirror, its
+  "claude" the ssh (`ClaudePid`): the history, chat mode, the plan, subagents, context and the account line
+  (`ClaudeAccount` with the mirror) work as for a local claude. `msg_tab`'s remote and remote folder (protocol 22,
+  `TermTab.remote`): the account line names the host ("ssh me@devbox"), the chat's heading the host's folder, the tooltip
+  both. tabs.txt keeps such a tab as a shell running the same ssh again (never a claude started from the mirror). A link
+  that ends on its own is tried again a minute later.
+- Not over ssh: voice dictation (claude records from its own machine's microphone; the key does nothing, its hint is
+  gone), pictures by path, Ctrl+V's pasted picture (a local path), the sidebar's sessions and resuming. Folder rules see
+  the host's folder (none match) and the login's identity (a ruled account's login there is held as anywhere).
+- Test: `tests/remote` (a python stands in for ssh, `MOSS_TEST_SSH_EXE`; the real script runs under Git's sh,
+  `MOSS_TEST_SSH`, with `MOSS_FAKE_FIND` in place of /proc).
+
 ## A claude tab's account line
 
 - Under a claude tab's terminal, a row says who's billed and whose email it reports with, as its /status would: login
@@ -749,7 +772,7 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
   the captured PNGs. The window path itself: `tools/window_test.ps1` (an off-screen window that never takes
   the foreground, posted keys, `-Clicks "x,y"` posted clicks at window pixels, PrintWindow capture; a test
   window takes the mouse from the posted messages, not the real cursor).
-- Test sets: `tests/run_all.sh` (smoke, layout, terminal, browser, preview, settings, find, tabs, links, shells, other_shells, agents, sessions, session, windows, accounts, claude_ui); each runs in a temp folder outside
+- Test sets: `tests/run_all.sh` (smoke, layout, terminal, browser, preview, settings, find, tabs, links, shells, other_shells, agents, sessions, session, windows, accounts, claude_ui, remote); each runs in a temp folder outside
   any repo (prompts must not show git state) and compares with its local `reference/` (`bless` to accept).
   `tests/claude` is a manual set with real Claude Code. `tests/canary/run.sh` is the canary: real Claude Code (Haiku,
   the user's login copied into a throwaway config that's deleted after) driven through moss, a check per thing moss reads

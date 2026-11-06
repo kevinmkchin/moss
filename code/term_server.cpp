@@ -42,6 +42,9 @@ struct tab
                             // `restore_programs`); kept in tabs.txt
     std::string Shell;      // another shell's command line (PowerShell, Git Bash, WSL, the user's own; empty = cmd with
                             // clink), kept in tabs.txt
+    std::string Remote;     // its claude runs at the other end of an ssh (term_remote.cpp): user@host; ConfigDir is the mirror
+    std::string SshLine;    // that ssh's command line (tabs.txt: the shell runs it again after a restart)
+    std::string RemoteCwd;  // its claude's folder there
     bool32 PromptSeen;      // its prompt reports itself (OSC 9;9)
     bool32 AtPrompt;        // the prompt printed and no Enter went in since
     u64 EnterAtMs;          // the last Enter typed into it
@@ -302,11 +305,13 @@ static std::string ConfigLogin(const std::string& Dir)
 // or an approved API key takes over from the login; CLAUDE_CONFIG_DIR picks the account) and Claude Code's files:
 // .claude.json's oauthAccount and approved keys, .credentials.json's subscriptionType (nothing else is taken from
 // it), settings.json, and the model of the transcript's last reply. Secrets read on the way are wiped. Empty when a
-// file was caught mid-write (not whole JSON): unknown, not a change.
+// file was caught mid-write (not whole JSON): unknown, not a change. A claude over SSH (Pid 0) is read from its mirror
+// (term_remote.cpp: the files it copied back, the environment's names that matter) instead.
 #pragma comment(lib, "version.lib")   // GetFileVersionInfoW: a new claude's version
-static std::string ClaudeAccount(DWORD Pid, const std::string& SessionId, const std::string& Cwd)
+static std::string ClaudeAccount(DWORD Pid, const std::string& SessionId, const std::string& Cwd,
+                                 const std::wstring& Mirror = std::wstring(), const std::wstring& MirrorEnv = std::wstring())
 {
-    std::wstring Env = ProcessEnvironment(Pid);
+    std::wstring Env = Mirror.empty() ? ProcessEnvironment(Pid) : MirrorEnv;
     auto Var = [&Env](const wchar_t* Name) { return EnvVar(Env, Name); };
     auto Truthy = [](const std::string& V) { std::string L = ToLower(V); return !L.empty() && L != "0" && L != "false" && L != "no" && L != "off"; };
     auto ReadTail = [](const std::wstring& Path, u64 Most) -> std::string
@@ -326,8 +331,8 @@ static std::string ClaudeAccount(DWORD Pid, const std::string& SessionId, const 
     std::string Dir = Var(L"CLAUDE_CONFIG_DIR");
     std::string Home = Var(L"USERPROFILE");
     if(Home.empty()) { wchar_t Buf[MAX_PATH] = {}; GetEnvironmentVariableW(L"USERPROFILE", Buf, MAX_PATH); Home = WideToUtf8(Buf); }
-    std::wstring ConfigDir = Utf8ToWide(!Dir.empty() ? Dir : Home + "\\.claude");
-    std::wstring GlobalPath = !Dir.empty() ? ConfigDir + L"\\.claude.json" : Utf8ToWide(Home) + L"\\.claude.json";
+    std::wstring ConfigDir = !Mirror.empty() ? Mirror : Utf8ToWide(!Dir.empty() ? Dir : Home + "\\.claude");
+    std::wstring GlobalPath = !Dir.empty() || !Mirror.empty() ? ConfigDir + L"\\.claude.json" : Utf8ToWide(Home) + L"\\.claude.json";
     std::wstring CredentialsPath = ConfigDir + L"\\.credentials.json";
     std::string Global = ReadTail(GlobalPath, 16 * 1024 * 1024);
     std::string Settings = ReadTail(ConfigDir + L"\\settings.json", 1024 * 1024);
@@ -466,6 +471,8 @@ static std::string ClaudeAccount(DWORD Pid, const std::string& SessionId, const 
            (Context ? std::to_string(Context) : std::string()) + "\n" + Version;
 }
 
+#include "term_remote.cpp"
+
 // A settings.txt list of program names (separated by spaces or commas), lowercase; Default when unset.
 // `agents`: the CLI agents the scan looks for: a process under a tab's cmd whose exe has the name, or a
 // script host (node, bun, deno, python) running a script whose path has a folder or file of that name
@@ -500,6 +507,9 @@ struct claude_find
     bool32 HasChild; // the cmd runs a program
     std::string Program; // its command line, when it's one to run again after a restart (settings `restore_programs`)
     u64 CpuUsed;     // CPU time the cmd and everything under it used since the last scan (100 ns units)
+    DWORD SshPid;    // no claude here: an ssh under the cmd (its pid, exe and command line); 0 = none
+    std::wstring SshExe, SshLine;
+    std::string Remote; // the main loop's: a claude found at that ssh's other end (its host; term_remote.cpp)
 };
 
 // Claude Code's sessions, re-read on their own thread (hundreds of transcripts): Known in (unchanged transcripts
@@ -664,6 +674,7 @@ struct claude_scan
     std::vector<DWORD> CmdPids;
     std::vector<std::string> Agents; // in: the CLI agents to look for by name (settings `agents`)
     std::vector<std::string> Programs; // in: the programs a restart runs again (settings `restore_programs`)
+    std::wstring SshExe;             // in: ssh's exe name (MOSS_TEST_SSH_EXE stands in another)
     std::vector<claude_find> Finds;
     std::map<std::pair<DWORD, u64>, u64> Cpu; // in: each tab process's CPU time at the last scan, by pid and start time; out: now
     u64 PrevAtFt;  // in: when the last scan read them (0 = none yet)
@@ -790,6 +801,24 @@ static DWORD WINAPI ClaudeScanThread(void* Param)
                         if(!After || strchr("\\/.-_ \"", After)) { F.Agent = A; }
                     }
                 }
+            }
+        }
+        // --- no claude: an ssh, whose other end may run one (the main loop links it: term_remote.cpp) ---
+        for(size_t K = 1; K < Tree.size() && !F.Pid && !F.SshPid; ++K)
+        {
+            for(const PROCESSENTRY32W& P : Procs)
+            {
+                if(P.th32ProcessID != Tree[K] || _wcsicmp(P.szExeFile, S->SshExe.c_str()) != 0) { continue; }
+                HANDLE Proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, Tree[K]);
+                wchar_t Image[MAX_PATH] = {};
+                DWORD Len = MAX_PATH;
+                if(Proc && QueryFullProcessImageNameW(Proc, 0, Image, &Len))
+                {
+                    F.SshPid = Tree[K];
+                    F.SshExe = Image;
+                    F.SshLine = ProcessCommandLine(Tree[K]);
+                }
+                if(Proc) { CloseHandle(Proc); }
             }
         }
         if(F.Pid)
@@ -948,6 +977,14 @@ static void StartTab(tab& Tab, s32 Cols, s32 Rows, HANDLE Job, HANDLE Wake, serv
         if(!Inner.empty()) { Inner += L" & "; }
         Inner += L"\"" + Clink + L"\" inject --quiet --profile \"" + UserDir + L"clink\"";
     }
+    else
+    {
+        // moss.exe without its folder (run from inside the zip, or copied out alone): a plain cmd, and why
+        Logf("server", "no clink at %s: a plain cmd", WideToUtf8(Clink).c_str());
+        if(!Inner.empty()) { Inner += L" & "; }
+        Inner += L"echo. & echo   moss: clink isn't next to moss.exe, so this is a plain cmd: no moss prompt, completion or suggestions. & "
+                 L"echo   Unzip the whole moss zip and run moss.exe from that folder. & echo.";
+    }
     if(Tab.SessionId.empty() && !Tab.AgentCommand.empty())
     {
         // Another CLI agent: started in the tab's folder once; exiting it leaves the shell.
@@ -980,7 +1017,7 @@ static void StartTab(tab& Tab, s32 Cols, s32 Rows, HANDLE Job, HANDLE Wake, serv
     // --- environment: drop the markers a parent Claude Code session leaves behind (ClaudeMarkers) ---
     // Inherited clink config locations are dropped, so another clink setup never leaks into term's.
     static const wchar_t* Strip[] = {
-        L"CLINK_SETTINGS", L"CLINK_INPUTRC", L"CLINK_PATH", L"CLINK_PROFILE", L"CLINK_HISTORY_LABEL", L"MOSS_DIR", L"MOSS_ACCOUNT_DIR",
+        L"CLINK_SETTINGS", L"CLINK_INPUTRC", L"CLINK_PATH", L"CLINK_PROFILE", L"CLINK_HISTORY_LABEL", L"CLINK_NOAUTORUN", L"MOSS_DIR", L"MOSS_ACCOUNT_DIR",
     };
     std::wstring Env;
     bool32 Vs = ReadSetting("vs_env") != "off";
@@ -1020,6 +1057,10 @@ static void StartTab(tab& Tab, s32 Cols, s32 Rows, HANDLE Job, HANDLE Wake, serv
     std::wstring Label;
     for(char Ch : Tab.SessionId.empty() ? Tab.HistoryId : Tab.SessionId) { if(isalnum((u8)Ch) && Label.size() < 32) { Label += (wchar_t)Ch; } }
     Env += L"CLINK_HISTORY_LABEL=" + Label;
+    Env.push_back(0);
+    // A Clink installed on the machine injects itself from cmd's AutoRun before ours can, with its own profile (no moss
+    // prompt, no moss scripts): its autorun steps aside while this is set
+    Env += L"CLINK_NOAUTORUN=1";
     Env.push_back(0);
     // moss's own clink scripts (clink-moss: a typed claude uses its folder's account) and tab completion for git, npm,
     // winget, ... (vendored clink-completions), both next to moss.exe. Clink still loads the profile's own scripts;
@@ -1320,6 +1361,9 @@ static std::string EncodeTabs(const server_state& Server)
         std::string HoldWhy = !T->RuleWhy.empty() && T->RuleOkPid != T->ClaudePid ? T->RuleWhy : std::string();
         M.ConfigDirLen = (u32)T->ConfigDir.size();
         M.HoldWhyLen = (u32)HoldWhy.size();
+        std::string RemoteCwd = T->Remote.empty() ? std::string() : T->RemoteCwd;
+        M.RemoteLen = (u32)T->Remote.size();
+        M.RemoteCwdLen = (u32)RemoteCwd.size();
         Out.append((const char*)&M, sizeof(M));
         Out += Key;
         Out += Name;
@@ -1331,6 +1375,8 @@ static std::string EncodeTabs(const server_state& Server)
         Out += T->AccountWas;
         Out += T->ConfigDir;
         Out += HoldWhy;
+        Out += T->Remote;
+        Out += RemoteCwd;
     }
     return Out;
 }
@@ -1455,10 +1501,13 @@ static std::string TabsFileContents(const server_state& Server)
     std::string Out;
     for(const tab* T : Server.Tabs)
     {
+        // a claude over ssh is a shell running that ssh again (its session id still finds the window's tab)
+        bool32 Claude = !T->SessionId.empty() && T->Remote.empty();
+        std::string Ssh = T->SshLine.find_first_of("&|<>^%\r\n") == std::string::npos ? T->SshLine : std::string();
         std::string Fields[7] = {T->SessionId.empty() ? T->HistoryId : T->SessionId, T->Cwd, T->Project, T->Title, T->Owner,
-                                 T->SessionId.empty() ? (T->Shell.empty() ? T->Program : std::string()) : T->ConfigDir,
-                                 T->SessionId.empty() ? T->Shell : std::string()};
-        Out += T->SessionId.empty() ? "shell" : "tab";
+                                 Claude ? T->ConfigDir : !T->Remote.empty() ? Ssh : (T->Shell.empty() ? T->Program : std::string()),
+                                 Claude ? std::string() : T->Shell};
+        Out += Claude ? "tab" : "shell";
         for(std::string& F : Fields)
         {
             for(char& C : F) { if(C == '\t' || C == '\n' || C == '\r') { C = ' '; } }
@@ -1714,6 +1763,8 @@ static int ServerMain()
     u64 LaunchedWindowAtMs = 0; // tray opened a window that hasn't attached yet
     u64 ClaudeScanMs = 0;       // last look for claude processes inside the tabs
     claude_scan* Scan = 0;      // a look under way on its own thread
+    std::map<DWORD, remote_link*> Links; // by the tab's ssh pid: the link to its other end (0: not one to follow)
+    std::vector<remote_link*> LinksEnding; // stopped, freed once their thread is done
     std::map<std::pair<DWORD, u64>, u64> CpuKnown; // the tabs' processes' CPU times at the last scan (tab::Cpu)
     u64 CpuAtFt = 0;
     u64 HistorySavedMs = GetTickCount64(); // last save of the shell tabs' output (not at once: restored tabs still have to type theirs)
@@ -2377,6 +2428,39 @@ static int ServerMain()
                 const claude_find* Find = 0;
                 for(const claude_find& F : Scan->Finds) { if(F.CmdPid == GetProcessId(T->Pty->Process)) { Find = &F; } }
                 if(!Find) { continue; } // opened after the scan started
+                // --- an ssh showing claude's title: a link to its other end (started once), and a claude found there makes
+                //     this a claude tab like a local one, its config folder the link's mirror, its "claude" the ssh ---
+                claude_find Remote = {};
+                if(!Find->Pid && Find->SshPid)
+                {
+                    auto Link = Links.find(Find->SshPid);
+                    size_t TitleAt = 0;
+                    u32 First = T->Term.Title.empty() ? 0 : DecodeUtf8(T->Term.Title.data(), T->Term.Title.size(), &TitleAt);
+                    bool32 ClaudeTitle = First == 0x2733 || First == 0x2722 || First == 0x2736 || First == 0x273B || First == 0x273D ||
+                                         (First >= 0x25D0 && First <= 0x25D3) || (First >= 0x2800 && First <= 0x28FF) ||
+                                         T->Term.Title.find("Claude") != std::string::npos;
+                    if(Link == Links.end() && (ClaudeTitle || !T->Remote.empty()))
+                    {
+                        Link = Links.insert({Find->SshPid, StartRemoteLink(Find->SshPid, Find->SshExe, Find->SshLine, Job)}).first;
+                    }
+                    remote_link* L = Link == Links.end() ? 0 : Link->second;
+                    if(L)
+                    {
+                        EnterCriticalSection(&L->Lock);
+                        if(L->Found && !L->SessionId.empty())
+                        {
+                            Remote = *Find;
+                            Remote.Pid = Find->SshPid;
+                            Remote.Id = L->SessionId;
+                            Remote.Cwd = L->Cwd;
+                            Remote.ConfigDir = L->Mirror;
+                            Remote.Account = L->Account;
+                            Remote.Remote = L->Host;
+                            Find = &Remote;
+                        }
+                        LeaveCriticalSection(&L->Lock);
+                    }
+                }
                 if(Elapsed) { T->Cpu = (float)(Find->CpuUsed * 100.0 / ((double)Elapsed * Cores)); }
                 // a program under the cmd; or a line cmd took while the prompt isn't back (a builtin such as dir /s has
                 // no child); without clink's word, 3 s after an Enter (the scan may predate it)
@@ -2406,7 +2490,14 @@ static int ServerMain()
                         T->SessionId = Find->Id;
                         T->Title.clear();
                     }
-                    if(!Find->Cwd.empty() && Find->Cwd != T->Cwd) { T->Cwd = Find->Cwd; T->Project = ProjectName(Find->Cwd); }
+                    if(!Find->Remote.empty()) { T->Project = ProjectName(Find->Cwd); } // its folder is the host's: the tab's stays
+                    else if(!Find->Cwd.empty() && Find->Cwd != T->Cwd) { T->Cwd = Find->Cwd; T->Project = ProjectName(Find->Cwd); }
+                    if(Find->Remote != T->Remote)
+                    {
+                        Logf("server", "tab %u: claude over ssh %s", T->Id, Find->Remote.empty() ? "no more" : Find->Remote.c_str());
+                        T->Remote = Find->Remote;
+                    }
+                    if(!Find->Remote.empty()) { T->SshLine = WideToUtf8(Find->SshLine); T->RemoteCwd = Find->Cwd; }
                     bool32 SameClaude = T->ClaudePid == Find->Pid;
                     bool32 HeldBefore = SameClaude && TabHeld(*T);
                     if(Find->ConfigDir != T->ConfigDir)
@@ -2523,7 +2614,27 @@ static int ServerMain()
                     T->LoginAtMs = 0;
                     T->RuleWhy.clear();
                     T->RuleOkPid = 0;
+                    T->Remote.clear();
                 }
+            }
+            // --- links whose ssh is gone end; one that ended on its own (it couldn't connect, the host closed it) is
+            //     tried again a minute later ---
+            for(auto It = Links.begin(); It != Links.end();)
+            {
+                remote_link* L = It->second;
+                bool32 Still = false;
+                for(const claude_find& F : Scan->Finds) { Still |= F.SshPid == It->first; }
+                if(L && L->Ended && !L->EndedAtMs) { L->EndedAtMs = NowMs; }
+                if(!Still || (L && L->EndedAtMs && NowMs - L->EndedAtMs > 60000))
+                {
+                    if(L) { StopRemoteLink(L); LinksEnding.push_back(L); }
+                    It = Links.erase(It);
+                }
+                else { ++It; }
+            }
+            for(size_t I = 0; I < LinksEnding.size();)
+            {
+                if(FreeRemoteLink(LinksEnding[I])) { LinksEnding.erase(LinksEnding.begin() + I); } else { ++I; }
             }
             delete Scan;
             Scan = 0;
@@ -2541,6 +2652,8 @@ static int ServerMain()
             Scan->PrevAtFt = CpuAtFt;
             Scan->Agents = SettingNames("agents", "codex gemini aider opencode copilot qwen cursor-agent amp goose crush");
             Scan->Programs = SettingNames("restore_programs", "nvim vim hx micro nano emacs less lazygit htop btop");
+            wchar_t SshExe[MAX_PATH] = {};
+            Scan->SshExe = GetEnvironmentVariableW(L"MOSS_TEST_SSH_EXE", SshExe, MAX_PATH) ? SshExe : L"ssh.exe";
             for(tab* T : Server.Tabs) { if(T->Pty && !T->Exited) { Scan->CmdPids.push_back(GetProcessId(T->Pty->Process)); } }
             HANDLE Thread = CreateThread(0, 0, ClaudeScanThread, Scan, 0, 0);
             if(Thread) { CloseHandle(Thread); }

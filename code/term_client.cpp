@@ -162,7 +162,8 @@ extern "C" b32 TermClient_Poll(TermClient* C)
                 msg_tab M = {};
                 memcpy(&M, Payload.data() + At, sizeof(M));
                 At += sizeof(M);
-                u32 Lens[10] = {M.KeyLen, M.NameLen, M.CwdLen, M.NoticeLen, M.AgentLen, M.OwnerLen, M.AccountLen, M.AccountWasLen, M.ConfigDirLen, M.HoldWhyLen};
+                u32 Lens[12] = {M.KeyLen, M.NameLen, M.CwdLen, M.NoticeLen, M.AgentLen, M.OwnerLen, M.AccountLen, M.AccountWasLen, M.ConfigDirLen, M.HoldWhyLen,
+                                M.RemoteLen, M.RemoteCwdLen};
                 for(u32 Len : Lens)
                 {
                     size_t From = At < Payload.size() ? At : Payload.size();
@@ -394,7 +395,7 @@ extern "C" void TermClient_Fill(TermClient* C, AppFrameInput* In)
                   (M.Flags & TAB_RUNNING ? TermTab_Running : 0) | (M.Flags & TAB_ACCOUNT_HELD ? TermTab_AccountHeld : 0) |
                   (M.Flags & TAB_OTHER_SHELL ? TermTab_OtherShell : 0);
         V.cpu = M.Cpu;
-        std::string* S = &C->Strings[I * 10];
+        std::string* S = &C->Strings[I * 12];
         V.key = String{(u8*)S[0].data(), (s64)S[0].size()};
         V.name = String{(u8*)S[1].data(), (s64)S[1].size()};
         V.cwd = String{(u8*)S[2].data(), (s64)S[2].size()};
@@ -405,6 +406,8 @@ extern "C" void TermClient_Fill(TermClient* C, AppFrameInput* In)
         V.account_was = String{(u8*)S[7].data(), (s64)S[7].size()};
         V.config_dir = String{(u8*)S[8].data(), (s64)S[8].size()};
         V.hold_why = String{(u8*)S[9].data(), (s64)S[9].size()};
+        V.remote = String{(u8*)S[10].data(), (s64)S[10].size()};
+        V.remote_cwd = String{(u8*)S[11].data(), (s64)S[11].size()};
     }
     // --- grids ---
     C->GridViews.resize(C->Grids.size());

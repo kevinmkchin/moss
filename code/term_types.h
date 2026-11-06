@@ -49,6 +49,8 @@ typedef struct TermTab {
     String account_was; // TermTab_AccountHeld: the account before it changed, the same way
     String config_dir;  // claude: its account's config folder (empty = the default account's)
     String hold_why;    // TermTab_AccountHeld for a broken folder rule: why (empty = an account change)
+    String remote;      // claude over ssh: its host (user@host); config_dir is then the server's mirror of its files
+    String remote_cwd;  // and its folder there (cwd stays the tab's shell's, here)
 } TermTab;
 
 // The screen of a tab a pane shows (the latest msg_cells applied). cells: cols * rows, row-major.

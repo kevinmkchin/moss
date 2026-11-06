@@ -2674,8 +2674,10 @@ static void RunCommand(App *app, Frame *f, u32 cmd)
     } break;
     case Cmd_Voice:
         // held: dictation into the chat prompt the tab shows, by Claude Code's voice mode (Space held in its empty prompt
-        // box); not while the last one is still being written down (its text goes where it was started)
+        // box); not while the last one is still being written down (its text goes where it was started). Not over ssh:
+        // claude records from the microphone of the machine it runs on
         if (app->voice_held || app->voice_claude || !t || !t->term_id) break;
+        { const TermTab *st = FindServerTab(app, t->term_id); if (st && st->remote.count) break; }
         if (ChatShows(app, f->in, t)) {
             app->voice_claude = 1;
             app->voice_space_us = f->in->now_us;
@@ -5091,6 +5093,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                         TB_Format(&tip, "\n%.*s", STR_ARG(st->agent));
                         if (model.count) TB_Format(&tip, "  \xC2\xB7  %.*s", STR_ARG(model));
                         if (ai >= 0 && app->account_count > 1) TB_Format(&tip, "  \xC2\xB7  %.*s", STR_ARG(app->accounts[ai].name));
+                        if (st->remote.count) TB_Format(&tip, "\nover ssh: %.*s:%.*s", STR_ARG(st->remote), STR_ARG(st->remote_cwd));
                     }
                     String state = st && (st->flags & TermTab_AccountHeld) ? S("Held: its account changed") : needs ? S("Waiting for you") :
                                    busy ? S("Working") : o->done_unseen ? S("Finished while you were away") :
@@ -5200,10 +5203,11 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             Rect ar = bar;
             CutLeft(&ar, R(1.0));
             CutRight(&ar, R(1.0));
-            // its account's name (accounts.txt), once there is more than one or it isn't the default's
+            // its account's name (accounts.txt), once there is more than one or it isn't the default's; over ssh, its host
             s32 ai = AccountIndex(app, account_tab->config_dir);
-            if (app->account_count > 1 || ai != 0) {
-                String name = ai >= 0 ? app->accounts[ai].name : account_tab->config_dir;
+            if (app->account_count > 1 || ai != 0 || account_tab->remote.count) {
+                String name = account_tab->remote.count ? Str_PushFormat(fa, "ssh %.*s", STR_ARG(account_tab->remote)) :
+                              ai >= 0 ? app->accounts[ai].name : account_tab->config_dir;
                 Rect pill = CutLeft(&ar, Min(Font_Measure(bold, name) + R(1.2), RectW(ar)));
                 Draw_Rect(dl, RectShrink(pill, R(0.2)), ColorAlpha(c->accent, 0.25f), radius_small);
                 Draw_TextIn(dl, bold, pill, c->text, name, 0.5f);
@@ -6083,7 +6087,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                     Named(app, Str_PushFormat(fa, "chat context %.*s", STR_ARG(pct)), pr);   // tests/canary reads the number
                 }
                 String voice = VoiceHint(app, cv->term, now);
-                String speak = app->bind_key[Cmd_Voice] ? Str_PushFormat(fa, "  \xC2\xB7  Hold %.*s to speak", STR_ARG(HotkeyName(fa, app->bind_key[Cmd_Voice], app->bind_mods[Cmd_Voice]))) : (String){0};
+                String speak = app->bind_key[Cmd_Voice] && !(cst && cst->remote.count) ? Str_PushFormat(fa, "  \xC2\xB7  Hold %.*s to speak", STR_ARG(HotkeyName(fa, app->bind_key[Cmd_Voice], app->bind_mods[Cmd_Voice]))) : (String){0};
                 Draw_TextIn(dl, small, foot, voice.count ? rc->accent : rc->faint,
                             voice.count ? voice : Str_PushFormat(fa, "Shift+Enter a new line%.*s  \xC2\xB7  Ctrl+Shift+R the terminal", STR_ARG(speak)), 0);
                 Named(app, S("chat prompt"), box);
@@ -7034,7 +7038,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                             head_version.count ? Str_PushFormat(fa, "Claude Code v%.*s", STR_ARG(head_version)) : S("Claude Code"), 0);
                 String who = head_plan.count ? Str_PushFormat(fa, "%.*s  \xC2\xB7  %.*s", STR_ARG(head_model), STR_ARG(head_plan)) : head_model;
                 Draw_TextIn(dl, font, R4(hx, hy + head_line, col_x + text_w, hy + 2 * head_line), rc->dim, who, 0);
-                Draw_TextIn(dl, font, R4(hx, hy + 2 * head_line, col_x + text_w, hy + 3 * head_line), rc->dim, cst->cwd, 0);
+                String where = cst->remote.count ? Str_PushFormat(fa, "%.*s:%.*s", STR_ARG(cst->remote), STR_ARG(cst->remote_cwd)) : cst->cwd;
+                Draw_TextIn(dl, font, R4(hx, hy + 2 * head_line, col_x + text_w, hy + 3 * head_line), rc->dim, where, 0);
                 s32 rule_y = hy + 3 * head_line + R(1.0);
                 Draw_Rect(dl, R4(hx, rule_y, hx + R(3), rule_y + Max(1, line_w)), rc->line, 0);
                 Named(app, S("chat heading"), R4(hx, hy, col_x + text_w, hy + 3 * head_line));
