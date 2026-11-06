@@ -3623,7 +3623,10 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
         if (cv->speak_pending) {
             s64 last = cv->msgs.count - 1;
             while (last >= 0 && (cv->msgs.data[last].e.from_user || cv->msgs.data[last].e.kind != 0)) last--;
-            if (last >= 0 && (s64)cv->base + last + 1 > (s64)cv->spoken) {
+            // this turn's reply, after the prompt that started it: until the transcript has it, the one before isn't read
+            s64 prompt = cv->msgs.count - 1;
+            while (prompt >= 0 && !(cv->msgs.data[prompt].e.from_user && cv->msgs.data[prompt].e.kind == 1)) prompt--;
+            if (last >= 0 && last > prompt && (s64)cv->base + last + 1 > (s64)cv->spoken) {
                 // --- markdown to speech: a code block is "Code block.", a link its text, table rules and addresses go ---
                 String text = cv->msgs.data[last].e.text;
                 u8 *speech = Arena_PushArray(fa, u8, 1516);
