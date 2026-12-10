@@ -125,7 +125,8 @@ static const CommandDef g_Commands[Cmd_Count] = {
 enum {
     Setting_Theme, Setting_Font, Setting_FontSize, Setting_Ligatures, Setting_Cursor, Setting_Opacity, Setting_Backdrop,
     Setting_Background, Setting_BackgroundStrength, Setting_DimUnfocused,
-    Setting_CopyOnSelect, Setting_VsEnv, Setting_Shells,
+    Setting_CopyOnSelect, Setting_InputColors, Setting_InputUnknown, Setting_InputCommands, Setting_InputFlags, Setting_InputSymbols,
+    Setting_VsEnv, Setting_Shells,
     Setting_ClaudeChat, Setting_ReaderTheme, Setting_ReaderSize, Setting_ReadAloud, Setting_Agent, Setting_GoodProgrammer,
     Setting_HiddenFiles, Setting_FolderSizes,
     Setting_StartWithWindows, Setting_ExplorerMenu, Setting_Notifications, Setting_KeepActive, Setting_UpdateCheck, Setting_OpenFolder, Setting_Reset,
@@ -146,6 +147,11 @@ static const SettingDef g_Settings[Setting_Count] = {
     [Setting_BackgroundStrength] = { "Appearance", "Background image strength", "how much of it shows through", SettingKind_Choice, "background_strength" },
     [Setting_DimUnfocused]  = { "Appearance", "Dim the panes not in focus", "with more than one pane, the focused one stands out", SettingKind_Bool, "dim_unfocused" },
     [Setting_CopyOnSelect]  = { "Terminal", "Copy on select", "a finished selection goes to the clipboard", SettingKind_Bool, "copy_on_select" },
+    [Setting_InputColors]   = { "Terminal", "Color the command as you type", "clink's colors in the line you're typing", SettingKind_Bool, "input_colors" },
+    [Setting_InputUnknown]  = { "Terminal", "Unknown commands in red", "a command clink can't find", SettingKind_Bool, "input_color_unknown" },
+    [Setting_InputCommands] = { "Terminal", "Command names", "programs, built-ins and aliases", SettingKind_Bool, "input_color_commands" },
+    [Setting_InputFlags]    = { "Terminal", "Flags", "-x, --name, /x", SettingKind_Bool, "input_color_flags" },
+    [Setting_InputSymbols]  = { "Terminal", "Redirects and separators", "> < & |", SettingKind_Bool, "input_color_symbols" },
     [Setting_VsEnv]         = { "Terminal", "Visual Studio build tools", "cl, msbuild and the rest in new tabs", SettingKind_Bool, "vs_env" },
     [Setting_Shells]        = { "Terminal", "Your own shells", "for the new tab menu (right-click +, Ctrl+Shift+Space): Name = command line, | between", SettingKind_Text, "shells" },
     [Setting_ClaudeChat]    = { "Claude", "Chat mode", "a claude tab as its conversation and a prompt; Ctrl+Shift+R flips one", SettingKind_Bool, "claude_chat" },
@@ -159,7 +165,7 @@ static const SettingDef g_Settings[Setting_Count] = {
     [Setting_StartWithWindows] = { "General", "Start with Windows", "your tabs come back at sign-in, moss in the tray", SettingKind_Bool, "" },
     [Setting_ExplorerMenu]  = { "General", "\"Open in moss\" in Explorer", "on folders and their background", SettingKind_Bool, "" },
     [Setting_Notifications] = { "General", "Notifications", "when a tab off screen wants you", SettingKind_Bool, "notifications" },
-    [Setting_KeepActive]    = { "General", "Keep me active", "while moss is in front, Slack and the like don't show you away", SettingKind_Bool, "keep_active" },
+    [Setting_KeepActive]    = { "General", "Keep me active", "while moss is open, Slack and the like don't show you away", SettingKind_Bool, "keep_active" },
     [Setting_UpdateCheck]   = { "General", "Tell me about new versions", "asks GitHub once a day; a note by the window buttons", SettingKind_Bool, "update_check" },
     [Setting_OpenFolder]    = { "General", "Open the settings folder", "settings.txt and the shell setup", SettingKind_Action, "" },
     [Setting_Reset]         = { "General", "Reset to moss's defaults", "the old settings kept as settings-old.txt", SettingKind_Action, "" },
@@ -541,6 +547,8 @@ struct App {
     b32 ligatures;
     b32 copy_on_select_off;
     b32 dim_unfocused_off;    // settings.txt `dim_unfocused = off`
+    u8 input_colors_off;      // the command line's colors turned off, a bit per row from Setting_InputColors (clink-moss\colors.lua
+                              // applies settings.txt's keys at each prompt)
     b32 keep_active_off;      // settings.txt `keep_active = off`
     b32 update_check_off;     // settings.txt `update_check = off` (read by the platform at start)
     b32 broadcast;            // keys typed go to every terminal shown in the window
@@ -1107,6 +1115,7 @@ static void ApplySettings(App *app, const AppInit *init)
     app->ligatures = init->ligatures;
     app->copy_on_select_off = init->copy_on_select_off;
     app->dim_unfocused_off = init->dim_unfocused_off;
+    app->input_colors_off = init->input_colors_off;
     app->chat_off = init->claude_chat_off;
     app->read_aloud = init->read_aloud;
     app->reader_pt = init->reader_pt > 0 ? Clamp(init->reader_pt, 8, 28) : 10;
@@ -4934,7 +4943,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             Rect row = strip;
             row.y0 += pad_t;   // tabs and buttons the strip's full height (below the window's resize border)
             CutLeft(&row, R(0.5));
-            if (n == top_right) CutRight(&row, (in->fullscreen ? 0 : R(3.4) * 3) + (app->keep_active_off ? 0 : R(2.4)) +
+            if (n == top_right) CutRight(&row, (in->fullscreen ? 0 : R(3.4) * 3) +
                                          (in->update_version.count && !app->update_check_off ? Font_Measure(small, Str_PushFormat(fa, "Update to %.*s", STR_ARG(in->update_version))) + R(2.6) : 0));
             s32 button_w = RectH(row) - line_w;
             // --- right: the zoom's way back and the files / shell button ---
@@ -4975,8 +4984,10 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 n->strip_scroll += (in->input.wheel[0] - in->input.wheel[1]) * tab_step / 240;
             }
             PaneTab *strip_shown = Panes_VisibleTab(n);
-            if (strip_shown && strip_shown->id != n->strip_seen) {
+            if (strip_shown && (strip_shown->id != n->strip_seen || RectW(tabs_r) != n->strip_seen_w)) {
+                // a tab newly shown, or the strip resized (a window made narrower cut the shown tab off at its end)
                 n->strip_seen = strip_shown->id;
+                n->strip_seen_w = RectW(tabs_r);
                 s32 k = 0;
                 for (PaneTab *o = n->first_tab; o && o != strip_shown; o = o->next) k++;
                 if (k * tab_step < n->strip_scroll) n->strip_scroll = k * tab_step;
@@ -5018,10 +5029,13 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                     f32 radii[4] = { r_tab, r_tab, 0, 0 };
                     Draw_RectEx(dl, R4(tr.x0, tr.y0, tr.x1, tr.y1 + R(1)), c->bg, c->line, (f32)line_w, 0, radii, 0, 0, 0);
                     for (s32 side = 0; side < 2; side++) {
-                        Rect sq = side ? R4(tr.x1, tr.y1 - fs, tr.x1 + fs, tr.y1) : R4(tr.x0 - fs, tr.y1 - fs, tr.x0, tr.y1);
+                        // over the tab's own edge line (line_w in from its side), so the curve carries that line on out
+                        // to the strip's foot instead of the line going straight down beside it
+                        s32 ex = side ? tr.x1 - line_w : tr.x0 + line_w;
+                        Rect sq = side ? R4(ex, tr.y1 - fs, ex + fs, tr.y1) : R4(ex - fs, tr.y1 - fs, ex, tr.y1);
                         Draw_Rect(dl, sq, c->bg, 0);
                         Draw_PushClip(dl, sq);
-                        Rect circle = side ? R4(tr.x1, tr.y1 - 2 * fs, tr.x1 + 2 * fs, tr.y1) : R4(tr.x0 - 2 * fs, tr.y1 - 2 * fs, tr.x0, tr.y1);
+                        Rect circle = side ? R4(ex, tr.y1 - 2 * fs, ex + 2 * fs, tr.y1) : R4(ex - 2 * fs, tr.y1 - 2 * fs, ex, tr.y1);
                         Draw_RectEx(dl, circle, c->caption, c->line, (f32)line_w, (f32)fs, NULL, 0, 0, 0);
                         Draw_PopClip(dl);
                     }
@@ -7807,26 +7821,11 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             if (cls.clicked) out->window_command = AppWindow_Close;
             for (s32 k = 0; k < 3 && caption_rect_count < App_MaxCaptionClientRects; k++) caption_rects[caption_rect_count++] = k == 0 ? rmin : k == 1 ? rmax : rclose;
         }
-        if (!app->keep_active_off) {
-            // --- keep active's light, left of the window buttons: green while moss keeps the user active (the window in
-            //     front: the platform nudges the mouse when Windows' idle time passes 2 minutes), grey while it doesn't ---
-            b32 keeping = in->foreground || app->headless;   // headless runs draw as if in front, as the buttons do
-            Rect lr = R4(rmin.x0 - R(2.4), 0, rmin.x0, caption_h);
-            UiSignal ls = Ui_Hit(ui, Ui_Id("KeepActive"), lr);
-            Rect dot = RectCenter(lr, R(0.45), R(0.45));
-            if (keeping) Draw_RectEx(dl, RectCenter(lr, R(0.9), R(0.9)), 0x405AD26Eu, 0, 0, (f32)R(0.45), NULL, 0, 0, (f32)R(0.3));   // a soft glow
-            Draw_RectEx(dl, dot, keeping ? 0xFF5AD26Eu : c->faint, 0, 0, (f32)R(0.225), NULL, 0, 0, 0);
-            Ui_Tooltip(ui, Ui_Id("KeepActive"), keeping ? S("Keeping you active: Slack and the like stay green while moss is in front")
-                                                     : S("Keeps you active while moss is in front (Slack and the like stay green)"));
-            Named(app, S("keep active"), lr);
-            if (ls.clicked) RunCommand(app, &f, Cmd_Settings);
-            if (caption_rect_count < App_MaxCaptionClientRects) caption_rects[caption_rect_count++] = lr;
-        }
         if (in->update_version.count && !app->update_check_off) {
             // --- a newer moss: a quiet note left of the light (or the buttons); a click shows what's new, a right-click
             //     says not this version ---
             String label = Str_PushFormat(fa, "Update to %.*s", STR_ARG(in->update_version));
-            s32 right = rmin.x0 - (app->keep_active_off ? 0 : R(2.4)) - R(0.4);
+            s32 right = rmin.x0 - R(0.4);
             Rect ur = R4(right - Font_Measure(small, label) - R(2.2), R(0.5), right, caption_h - R(0.5));
             UiSignal us = Ui_Hit(ui, Ui_Id("UpdateNote"), ur);
             Draw_RectEx(dl, ur, HoverFill(app, Ui_Id("UpdateNote"), us, ColorAlpha(c->accent, 0.14f)), 0, 0, (f32)RectH(ur) / 2, NULL, 0, 0, 0);
@@ -8229,6 +8228,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 // only when they'd do something: what's behind the window (below 100% opacity), the image's strength (an image)
                 if (k == Setting_Backdrop && app->opacity > 0.995f && !app->backdrop) match = 0;
                 if (k == Setting_BackgroundStrength && !in->background_path.count) match = 0;
+                if (k > Setting_InputColors && k <= Setting_InputSymbols && (app->input_colors_off & 1)) match = 0;   // all off
                 if (!match) continue;
                 if (filter.count && (!group || strcmp(group, g_Settings[k].group) != 0)) { group = g_Settings[k].group; rows[row_count++] = (PaletteRow){ -1 - k, 0, NULL }; }
                 pick_row[pickable++] = row_count;
@@ -8606,7 +8606,8 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             b32 on = k == Setting_HiddenFiles ? !app->hide_hidden : k == Setting_FolderSizes ? !app->folder_sizes_off : k == Setting_Ligatures ? app->ligatures :
                      k == Setting_CopyOnSelect ? !app->copy_on_select_off : k == Setting_DimUnfocused ? !app->dim_unfocused_off : k == Setting_ClaudeChat ? !app->chat_off : k == Setting_ReadAloud ? app->read_aloud : k == Setting_KeepActive ? !app->keep_active_off : k == Setting_UpdateCheck ? !app->update_check_off : k == Setting_ExplorerMenu ? app->explorer_menu :
                      k == Setting_StartWithWindows ? app->start_with_windows : k == Setting_Notifications ? !app->notifications_off :
-                     k == Setting_VsEnv ? !app->vs_env_off : k == Setting_GoodProgrammer ? app->good_programmer : 0;
+                     k == Setting_VsEnv ? !app->vs_env_off : k == Setting_GoodProgrammer ? app->good_programmer :
+                     k >= Setting_InputColors && k <= Setting_InputSymbols ? !(app->input_colors_off & (1 << (k - Setting_InputColors))) : 0;
             b32 clicked_value = 0;
             if (sd->kind == SettingKind_Choice) {
                 s32 wide = k == Setting_Theme || k == Setting_Font || k == Setting_Backdrop || k == Setting_ReaderTheme || k == Setting_Cursor ? R(11) : R(5);
@@ -8649,6 +8650,7 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
                 }
             }
             CutRight(&in_row, R(0.6));
+            if (k > Setting_InputColors && k <= Setting_InputSymbols && !filter.count) CutLeft(&in_row, R(1.5));   // under the command line's colors
             Rect label_r = in_row, note_r = in_row;
             label_r.y1 = label_r.y0 + RectH(in_row) / 2 + R(0.2);
             note_r.y0 = label_r.y1 - R(0.2);
@@ -8787,6 +8789,9 @@ void App_Frame(App *app, const AppFrameInput *in, AppOutput *out)
             } else if (act == Setting_UpdateCheck) {
                 app->update_check_off = !app->update_check_off;
                 key = S("update_check"); val = app->update_check_off ? S("off") : S("on");
+            } else if (act >= Setting_InputColors && act <= Setting_InputSymbols) {
+                app->input_colors_off ^= (u8)(1 << (act - Setting_InputColors));
+                key = Str_FromCStr(g_Settings[act].keys); val = app->input_colors_off & (1 << (act - Setting_InputColors)) ? S("off") : S("on");
             } else if (act == Setting_DimUnfocused) {
                 app->dim_unfocused_off = !app->dim_unfocused_off;
                 key = S("dim_unfocused"); val = app->dim_unfocused_off ? S("off") : S("on");

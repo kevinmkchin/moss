@@ -203,17 +203,23 @@ Main features, in order. Short phrases, no descriptions, only what's special abo
 
 - Scrollbar: a thin thumb at a terminal's right edge while scrolled back, with the mouse near it, or dragged
   (built before the terminal so it wins the hover; `App.sb_*` keeps the offset asked for while the grid catches up).
-- Keep active (clod's; settings "Keep me active", `keep_active = off` turns it off): while a moss window is in front,
-  Windows' idle timer (what Slack's "away" goes by) never runs out: a 20 s timer (`Keep_Timer`) nudges the mouse a
-  pixel and back once there's been no input for 2 minutes (`SendInput`; never in headless or test runs). Its light sits
-  left of the window buttons: green while the window is in front (headless runs draw it so), grey otherwise; a click
-  opens the settings.
-- Fullscreen (F11): no window buttons (`AppFrameInput.fullscreen`), only keep active's light.
+- Keep active (clod's; settings "Keep me active", `keep_active = off` turns it off): while the main window is open (in
+  front or not, minimized too; closing it ends it), Windows' idle timer (what Slack's "away" goes by) never runs out: a
+  20 s timer (`Keep_Timer`) nudges the mouse a pixel and back once there's been no input for 2 minutes (`SendInput`;
+  never in headless or test runs, nor while the machine is locked). Nothing on screen shows it.
+- Fullscreen (F11): no window buttons (`AppFrameInput.fullscreen`).
 - Summon key: the main window registers settings `summon` (default Win+\`; `off` = none) with `RegisterHotKey`; it
   brings the window up from anywhere, or minimizes it when it's in front.
 - Key bindings: settings.txt `key.<command> = <keys>` ("ctrl+shift+d", "none"; names as `dump commands` lists
   them) override `g_Commands`' keys (`App.bind_key/mods`, read from `AppInit.settings_text`; `g_KeyNames`).
 - Ctrl+Shift+K clears the scrollback (`SCROLL_CLEAR`); the screen stays.
+- The command line's colors (clink's, as you type): settings "Color the command as you type" (`input_colors`) and, while
+  it's on, a row per group: unknown commands in red, command names, flags, redirects and separators
+  (`input_color_unknown` / `_commands` / `_flags` / `_symbols`; `App.input_colors_off`, a bit each). They're
+  settings.txt keys like the rest; `clink-moss\colors.lua` reads them before each prompt line and sets clink's own
+  (`clink.colorize_input`, `color.*`, which clink saves in `~\.moss\clink\clink_settings`) where they differ: a group off
+  gets "default" (the terminal's text color), on again gets moss's color back only from "default" (a color set by hand
+  stays). Not in headless or test runs (`MOSS_EPHEMERAL`).
 - Settings: Cursor (block, bar, underline, each steady or blinking: when the program asks for none,
   `TermCellsDraw.cursor_shape`), Copy on select. "Type into every pane" (palette, `App.broadcast`): keys go to every terminal shown in the
   window, each edged in the accent.
@@ -816,9 +822,9 @@ Commit straight to `main` when asked to commit: no feature branches (this overri
 `build.bat` (any shell; finds Visual Studio): `build` (optimized, internal checks), `build debug`, `build
 release`. Copies clink (GPL-3.0, a separate program run in each tab's cmd), clink-completions (MIT), ConPTY (MIT), the
 default shell setup next to `moss.exe`, and the reader's fonts (`vendor\fonts`: Libre Caslon, SIL OFL) to `fonts\`. The
-terminal font is `font` in settings.txt, else Cascadia Mono (Windows 11), else Consolas. Its icon (`tools/make_icon.cpp`) is clod's (a rounded
-block, a serif lambda) in Moss's colors: green-black block, lime lambda in STIX Two Text SemiBold (`vendor/stix`, OFL,
-loaded only by make_icon, never shipped). Links with MSVC's link.exe by full path (Git's
+terminal font is `font` in settings.txt, else Cascadia Mono (Windows 11), else Consolas. Its icon says terminal: a prompt, `>_`, in moss (a photo's
+texture, `tools\icon\moss-texture.png`) on Moss's green-black block; `tools\brand\terminal_icon.py` draws the masters
+(`tools\icon\moss-icon-1024.png`, `-256.png`), `tools/make_icon.cpp` scales the 1024 one into the exe's .ico. Links with MSVC's link.exe by full path (Git's
 `link` can shadow it). From Git Bash: `cmd //c "C:\\UnitySrc\\moss\\build.bat"`. `build.bat` must stay CRLF.
 
 ## The move from term (its working name)

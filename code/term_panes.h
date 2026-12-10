@@ -61,6 +61,7 @@ struct PaneNode {
     b32 anim_ready;
     s32 strip_scroll;           // its tab strip scrolled this far (pixels) while its tabs don't fit
     u64 strip_seen;             // the shown tab the strip last scrolled into view
+    s32 strip_seen_w;           // and the strip's width then (narrower or wider: scrolled into view again)
 };
 
 typedef struct Panes {

@@ -1172,6 +1172,9 @@ static void ReadSettings(Platform *p, AppInit *init, b32 headless)
         init->ligatures = Str_EqualNoCase(Term_ReadSetting(&p->arena, "ligatures"), S("on"));
         init->copy_on_select_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "copy_on_select"), S("off"));
         init->dim_unfocused_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "dim_unfocused"), S("off"));
+        static const char *const input_keys[] = { "input_colors", "input_color_unknown", "input_color_commands", "input_color_flags", "input_color_symbols" };
+        init->input_colors_off = 0;
+        for (s32 k = 0; k < 5; k++) if (Str_EqualNoCase(Term_ReadSetting(&p->arena, input_keys[k]), S("off"))) init->input_colors_off |= (u8)(1 << k);
         init->claude_chat_off = Str_EqualNoCase(Term_ReadSetting(&p->arena, "claude_chat"), S("off"));
         init->read_aloud = Str_EqualNoCase(Term_ReadSetting(&p->arena, "read_aloud"), S("on"));
         String reader_size = Term_ReadSetting(&p->arena, "reader_size"), reader_theme = Term_ReadSetting(&p->arena, "reader_theme");
@@ -1957,10 +1960,10 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
         p->wake_frame = p->frame;
         break;
     case WM_TIMER:
-        // --- keep active (settings `keep_active`): while this window is in front, Windows' idle timer (what Slack's
-        //     "away" goes by) never reaches its limit: past 2 minutes with no input, a one-pixel nudge and back. Nothing
-        //     happens with another window in front or the machine locked (no foreground window then) ---
-        if (wparam == Keep_Timer && p->keep_active && GetForegroundWindow() == hwnd) {
+        // --- keep active (settings `keep_active`): while the main window is open (behind others or minimized too),
+        //     Windows' idle timer (what Slack's "away" goes by) never reaches its limit: past 2 minutes with no input, a
+        //     one-pixel nudge and back. Closing the window ends it; nothing happens while the machine is locked ---
+        if (wparam == Keep_Timer && p->keep_active && GetForegroundWindow() && GetPropW(hwnd, L"moss.main")) {
             LASTINPUTINFO last = { sizeof(last), 0 };
             GetLastInputInfo(&last);
             if (GetTickCount() - last.dwTime > 2 * 60 * 1000) {

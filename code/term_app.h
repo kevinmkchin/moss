@@ -68,6 +68,7 @@ typedef struct AppInit {
     b32 ligatures;              // settings.txt `ligatures = on`
     b32 copy_on_select_off;     // settings.txt `copy_on_select = off`
     b32 dim_unfocused_off;      // settings.txt `dim_unfocused = off`: the panes not in focus aren't darkened
+    u8 input_colors_off;        // settings.txt `input_colors`, `input_color_unknown` / `_commands` / `_flags` / `_symbols` = off: a bit each
     b32 claude_chat_off;        // settings.txt `claude_chat = off`: claude tabs show their terminal, not their conversation
     b32 read_aloud;             // settings.txt `read_aloud = on`: a claude's finished reply is read out
     f32 reader_pt;              // settings.txt `reader_size` (the conversation's text, pt; 0 = 10)

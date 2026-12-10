@@ -1,6 +1,6 @@
-// Writes moss's icon as a multi-size .ico. The icon is a 1024 master PNG (tools/icon/moss-icon-1024.png):
-// the Moss sprout cut out of a photo of moss (Wikimedia Commons, "Moss high resolution.jpg", public domain),
-// its texture toned from deep green to lime, on a paper block. Each size is scaled down from the master by WIC.
+// Writes moss's icon as a multi-size .ico. The icon is a 1024 master PNG (tools/icon/moss-icon-1024.png, drawn by
+// tools/brand/terminal_icon.py): a prompt, ">_", in moss on Moss's green-black block. Each size is scaled down from the
+// master by WIC.
 // build.bat runs this and embeds the result in moss.exe, which is where Explorer, the taskbar,
 // the console window and the tray all get the icon from.
 //
